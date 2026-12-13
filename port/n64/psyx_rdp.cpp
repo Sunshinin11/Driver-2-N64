@@ -280,6 +280,7 @@ static inline void d2_drawn(void) {}   // padrao: o microcodigo sempre sincroniz
 #endif
 #if D2_DPC_HUD
 static unsigned d2_hud_cpu_ticks, d2_hud_frame_ticks, *d2_hud_end_mark;
+extern "C" { int d2_hud_felony, d2_hud_cops, d2_hud_cars; }   // escritos pelo motor a cada passo (diagnostico de lentidao)
 #endif
 static unsigned int s_useCounter, s_doneCounter;     // carimbos de uso x ultimo ponto em que o RDP comprovadamente terminou
 static unsigned int s_endStamp[2];
@@ -1369,7 +1370,18 @@ void PsyX_EndScene(void)
             unsigned int acc = 0, med = 0, p95 = 0;
             for (int i = 1; i < 8; i++) { acc += hist[i]; if (!med && acc * 2 >= n) med = i; if (!p95 && acc * 100 >= n * 95) p95 = i; }
             debugf("[frametime] n=%u mediana=%uVB p95=%uVB >2VB=%u.%u%% h=%u,%u,%u,%u,%u,%u,%u trocas=%u\n", n, med, p95, slow * 100 / n, (slow * 1000 / n) % 10, hist[1], hist[2], hist[3], hist[4], hist[5], hist[6], hist[7], jitter);
+#if D2_LOG
+            { struct mallinfo mi = mallinfo(); static int minFree = 0x7FFFFFFF; int fr = (int)(0x800000 - mi.uordblks); if (fr < minFree) minFree = fr;
+              // maior bloco que ainda da para alocar (busca binaria com malloc/free; so na ROM de medicao, a cada 300 quadros):
+              // mostra fragmentacao, que o total livre nao mostra
+              int lo = 0;
+#if D2_LOG
+              { int hi = 4 << 20; while (hi - lo > 1024) { const int mid = (lo + hi) / 2; void *t = malloc((size_t)mid); if (t) { free(t); lo = mid; } else hi = mid; } }
+#endif
+              debugf("[heap] usado=%d livre_aprox=%d menor_livre=%d quadros=%d arena=%d livre_arena=%d maior_bloco=%d blocos_livres=%d\n", (int)mi.uordblks, fr, minFree, d2_rdp_frames, (int)mi.arena, (int)mi.fordblks, lo, (int)mi.ordblks); }
+#else
             { struct mallinfo mi = mallinfo(); static int minFree = 0x7FFFFFFF; int fr = (int)(0x800000 - mi.uordblks); if (fr < minFree) minFree = fr; debugf("[heap] usado=%d livre_aprox=%d menor_livre=%d quadros=%d\n", (int)mi.uordblks, fr, minFree, d2_rdp_frames); }
+#endif
             debugf("[janela] missPagina=%u missFaixa=%u w>32=%u h>32=%u (por quadro)\n", s_dbgMissPage / 300, s_dbgMissRange / 300, s_dbgBigW / 300, s_dbgBigH / 300); s_dbgMissPage = s_dbgMissRange = s_dbgBigW = s_dbgBigH = 0;
             debugf("[prims] chao n=%u tk=%u | ft4 n=%u tk=%u | direto n=%u tk=%u (por quadro; tk=ticks)\n", s_nGround / 300, s_tkGround / 300, s_nFt4 / 300, s_tkFt4 / 300, s_nDirect / 300, s_tkDirect / 300);
             s_tkGround = s_tkFt4 = s_tkDirect = s_nGround = s_nFt4 = s_nDirect = 0;
@@ -1451,7 +1463,12 @@ void PsyX_EndScene(void)
         rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
         s_modeKey = -1; s_batchKey = -1;
 #if D2_DPC_HUD
-        const int nLines = 4; const unsigned vals[4] = { fps10 > 999 ? 999 : fps10, hPipe > 999 ? 999 : hPipe, hTmem > 999 ? 999 : hTmem, hCpu > 999 ? 999 : hCpu };
+        // linhas 5-8 (diagnostico de lentidao progressiva): minutos desde que o console ligou, procurado (felony em %),
+        // viaturas ativas, carros ativos no total
+        const unsigned minutos = (unsigned)d2_sys_vbl_count() / 3600u;
+        const unsigned felPct = d2_hud_felony > 0 ? (unsigned)(d2_hud_felony * 100 / 4096) : 0;
+        const int nLines = 8; const unsigned vals[8] = { fps10 > 999 ? 999 : fps10, hPipe > 999 ? 999 : hPipe, hTmem > 999 ? 999 : hTmem, hCpu > 999 ? 999 : hCpu,
+            minutos > 999 ? 999 : minutos, felPct > 999 ? 999 : felPct, (unsigned)d2_hud_cops, (unsigned)d2_hud_cars };
 #else
         const int nLines = 1; const unsigned vals[1] = { fps10 > 999 ? 999 : fps10 };
 #endif

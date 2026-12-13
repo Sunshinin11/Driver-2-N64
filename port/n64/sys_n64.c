@@ -187,7 +187,13 @@ void d2_read_buttons(uint16_t buttons[2])
         // assim duas ROMs com desempenho diferente percorrem a mesma cena (as entradas do harness ficam so para o menu)
         extern int CameraCnt;
         static int lastCc = -1; static unsigned seed; static int segEnd, turn;
+#ifdef D2_BENCH_LOOP
+        const int cc = CameraCnt > 30 ? 30 + (CameraCnt - 30) % D2_BENCH_LOOP : CameraCnt;   // o roteiro recomeca a cada volta
+        const int ccAbs = CameraCnt;
+#else
         const int cc = CameraCnt;
+        const int ccAbs = CameraCnt;
+#endif
         if (d2_bench_freeze > 0) d2_bench_freeze--;
         if (d2_bench_freeze == 20)
         {   // teste visual sem harness: hash (FNV-1a) do framebuffer exibido no meio da foto; builds com a mesma imagem dao o
@@ -218,7 +224,7 @@ void d2_read_buttons(uint16_t buttons[2])
             }
 #endif
         }
-        if (lastCc >= 30 && cc > lastCc && ((cc / 300) != (lastCc / 300))) { d2_bench_freeze = 40; d2_bench_shot = (unsigned)cc / 300; }
+        { static int lastAbs = -1; if (lastAbs >= 30 && ccAbs > lastAbs && ((ccAbs / 300) != (lastAbs / 300))) { d2_bench_freeze = 40; d2_bench_shot = (unsigned)ccAbs / 300; } lastAbs = ccAbs; }
         if (cc >= 30) {
             if (cc < lastCc || lastCc < 30) { seed = 12345u; segEnd = cc; turn = 0; }
             while (cc >= segEnd) {
@@ -387,3 +393,16 @@ static void d2_hang_report(void)
     graphics_draw_text(&fb, 24, 22, buf);
     debugf("%s\n", buf);
 }
+
+#ifdef D2_DIAG_TROCA
+#include <malloc.h>
+int d2_diag_troca_nl;
+// heap no momento da troca: total usado, arena, livre dentro da arena e o maior bloco que ainda da para alocar (busca binaria)
+void d2_heap_report(const char *tag, int missao, int idx)
+{
+    struct mallinfo mi = mallinfo();
+    int lo = 0, hi = 8 << 20;
+    while (hi - lo > 1024) { const int mid = (lo + hi) / 2; void *t = malloc((size_t)mid); if (t) { free(t); lo = mid; } else hi = mid; }
+    debugf("[troca] %s missao=%d idx=%d usado=%d arena=%d livre_arena=%d blocos_livres=%d maior_bloco=%d\n", tag, missao, idx, (int)mi.uordblks, (int)mi.arena, (int)mi.fordblks, (int)mi.ordblks, lo);
+}
+#endif
