@@ -5,11 +5,22 @@
 #include <stdlib.h>
 #include "C/fmvplay.h"
 
-static void CheckSkip(void *ctx, int, float time_sec, fmv_control_t *control)
+#if D2_LOG
+static int s_fmvDrawn, s_fmvLast;   // medicao: quadros desenhados x ultimo quadro do video (a diferenca foi pulada para manter o sincronismo)
+#endif
+static void CheckSkip(void *ctx, int frame_idx, float time_sec, fmv_control_t *control)
 {
     bool *skip = static_cast<bool *>(ctx);
+#if D2_LOG
+    s_fmvDrawn++; s_fmvLast = frame_idx;
+#else
+    (void)frame_idx;
+#endif
 #ifdef D2_TEST_FMV
-    if (time_sec > 4.0f) { control->stop(control); return; }   // teste: toca ~4 s de cada video
+#ifndef D2_TEST_FMV_SEG
+#define D2_TEST_FMV_SEG 4.0f
+#endif
+    if (time_sec > D2_TEST_FMV_SEG) { control->stop(control); return; }   // teste: toca ~D2_TEST_FMV_SEG s de cada video
 #else
     (void)time_sec;
 #endif
@@ -50,7 +61,15 @@ int FMV_main(RENDER_ARGS *args)
         options.decode_ahead_pics = 1;
         options.osd_callback = CheckSkip;
         options.osd_ctx = &skip;
+#if D2_LOG
+        s_fmvDrawn = 0; s_fmvLast = 0;
+        const unsigned t0 = (unsigned)get_ticks();
+#endif
         fmv_play(rom_path, &options);
+#if D2_LOG
+        debugf("[fmv] id=%u desenhados=%d ultimo=%d pulados=%d ms=%u\n", (unsigned)args->Args[i].render, s_fmvDrawn, s_fmvLast,
+               s_fmvLast + 1 - s_fmvDrawn, (unsigned)(((unsigned)get_ticks() - t0) / 46875u));
+#endif
     }
 
     if (audio_started) {
