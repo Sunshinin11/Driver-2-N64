@@ -188,6 +188,21 @@ void d2_read_buttons(uint16_t buttons[2])
                 for (int x = 0; x < 160; x++) { h ^= row[x]; h *= 16777619u; }
             }
             debugf("[shot] id=%u cc=%d hash=%08lx\n", d2_bench_shot, cc, (unsigned long)h);
+#ifdef D2_SHOT_DUMP
+            if (d2_bench_shot % 3 == 2)
+            {   // diagnostico visual: despeja o quadro exibido (RGBA16, 320x240) em hexadecimal para comparar imagens fora do console
+                static const char hx[] = "0123456789abcdef";
+                char line[16 + 320 * 4 + 2];
+                for (int y = 0; y < 240; y++)
+                {
+                    int o = snprintf(line, sizeof line, "[fb%u] %03d ", d2_bench_shot, y);
+                    const volatile uint16_t *row = (const volatile uint16_t *)(fb + y * 160);
+                    for (int x = 0; x < 320; x++) { const uint16_t v = row[x]; line[o++] = hx[v >> 12]; line[o++] = hx[(v >> 8) & 15]; line[o++] = hx[(v >> 4) & 15]; line[o++] = hx[v & 15]; }
+                    line[o++] = '\n'; line[o] = 0;
+                    debugf("%s", line);
+                }
+            }
+#endif
         }
         if (lastCc >= 30 && cc > lastCc && ((cc / 300) != (lastCc / 300))) { d2_bench_freeze = 40; d2_bench_shot = (unsigned)cc / 300; }
         if (cc >= 30) {

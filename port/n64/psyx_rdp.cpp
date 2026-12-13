@@ -2469,6 +2469,34 @@ static inline void d2_ot_node(P_TAG *base)
 }
 
 extern "C" void d2_audio_mix(void);
+
+#ifdef D2_OT_TEXSORT
+// 2b: dentro de um mesmo balde de profundidade, os FT4 simples seguidos sao despachados agrupados por (pagina, bloco 64x64
+// da textura, paleta): menos cargas da janela de textura e de paleta. A ordem entre FT4 de chaves iguais e mantida, e
+// qualquer primitiva de outro tipo no balde corta o grupo (o que vem antes dela continua antes).
+static void d2_ot_bucket_sorted(P_TAG *first)
+{
+    P_TAG *run[96]; uint32_t key[96]; int n = 0;
+    for (P_TAG *pk = first; pk; pk = (P_TAG*)nextPrim(pk))
+    {
+        const unsigned code = pk->code;
+        if ((code == 0xB3 || code == 0x2C) && getlen(pk) == 9)
+        {
+            const POLY_FT4 *q = (const POLY_FT4 *)pk;
+            const uint32_t k = ((uint32_t)(q->tpage & 0x1FF) << 20) | ((uint32_t)(q->v0 >> 6) << 18) | ((uint32_t)(q->u0 >> 6) << 16) | (uint32_t)(q->clut & 0xFFFF);
+            int i = n++;
+            while (i > 0 && key[i - 1] > k) { key[i] = key[i - 1]; run[i] = run[i - 1]; i--; }
+            key[i] = k; run[i] = pk;
+            if (n == 96) { for (int j = 0; j < n; j++) d2_ot_node(run[j]); n = 0; }
+            continue;
+        }
+        for (int j = 0; j < n; j++) d2_ot_node(run[j]);
+        n = 0;
+        d2_ot_node(pk);
+    }
+    for (int j = 0; j < n; j++) d2_ot_node(run[j]);
+}
+#endif
 static void d2_native_draw_ot_inner(u_long *ot);
 extern "C" void d2_native_draw_ot(u_long *ot)
 {
@@ -2515,7 +2543,11 @@ static void d2_native_draw_ot_inner(u_long *ot)
                         d2_t3d_draw_queued_buildings();
                     }
                 }
+#ifdef D2_OT_TEXSORT
+                d2_ot_bucket_sorted((P_TAG*)slots[sl].addr);
+#else
                 for (P_TAG *pk = (P_TAG*)slots[sl].addr; pk; pk = (P_TAG*)nextPrim(pk)) d2_ot_node(pk);
+#endif
             }
         }
     } else {

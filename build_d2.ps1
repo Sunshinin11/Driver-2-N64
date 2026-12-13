@@ -1,8 +1,8 @@
 # Build do Driver 2 no WSL. Substitui apenas d2_n64.z64.
-# Padrao: um bloco LEVPACK, perfil desligado.
+# Padrao: quatro blocos LEVPACK (RAM liberada pela 2a), perfil desligado.
 param(
     [switch]$Clean,
-    [ValidateSet(1, 2, 3, 4)][int]$LpkCacheBlocks = 1,
+    [ValidateSet(1, 2, 3, 4)][int]$LpkCacheBlocks = 4,
     [switch]$LpkProfile,
     # Ritmo de apresentacao: 3 = minimo de 3 VBlanks, 20 FPS travado (padrao); 0 = livre
     [ValidateSet(0, 1, 2, 3, 4, 5)][int]$FramePace = 3,
