@@ -1644,6 +1644,17 @@ P('Game/C/glaunch.c',
 # declaracoes do diagnostico de troca de missao (so ROM de medicao)
 P('Game/C/main.c', "#include \"driver2.h\"\n#include \"main.h\"\n", "#include \"driver2.h\"\n#include \"main.h\"\n#ifdef D2_DIAG_TROCA\nextern \"C\" void d2_heap_report(const char *tag, int missao, int idx);\nextern \"C\" int d2_diag_troca_nl;\n#endif\n#if D2_DPC_HUD\nextern \"C\" int d2_hud_felony, d2_hud_cops, d2_hud_cars;\n#endif\n")
 P('Game/C/glaunch.c', "#include \"driver2.h\"\n#include \"glaunch.h\"\n", "#include \"driver2.h\"\n#include \"glaunch.h\"\n#ifdef D2_DIAG_TROCA\nextern \"C\" void d2_heap_report(const char *tag, int missao, int idx);\nextern \"C\" int d2_diag_troca_nl;\n#endif\n#if D2_DPC_HUD\nextern \"C\" int d2_hud_felony, d2_hud_cops, d2_hud_cars;\n#endif\n")
+# console real: menus, logos e telas de carregamento serializam o RDP antes de cada carga de textura/paleta
+# (d2_fe_safe = 1 fora do jogo; o laco do jogo zera a cada quadro). Telas fora do jogo nao tem orcamento de quadro.
+P('Game/C/main.c',
+  "void State_GameLoop(void* param)\n{\n\tint cnt;\n",
+  "void State_GameLoop(void* param)\n{\n\tint cnt;\n\t{ extern int d2_fe_safe; d2_fe_safe = 0; }\n")
+P('Game/Frontend/FEmain.c',
+  "void State_FrontEnd(void* param)\n{\n\tPadChecks();\n",
+  "void State_FrontEnd(void* param)\n{\n\t{ extern int d2_fe_safe; d2_fe_safe = 1; }\n\tPadChecks();\n")
+P('Game/C/loadview.c',
+  "void ShowLoadingScreen(char *screen_name, int effect, int loading_steps)\n{\n\tint done;\n",
+  "void ShowLoadingScreen(char *screen_name, int effect, int loading_steps)\n{\n\tint done;\n\t{ extern int d2_fe_safe; d2_fe_safe = 1; }\n")
 # medicao (D2_LOG): carros ativos por tipo a cada 300 quadros ([carros] media/maximo), para provar o teto por missao
 P('Game/C/main.c',
   "\t\t{ extern void d2_ph_pop_logic(void); d2_ph_pop_logic(); }\n",

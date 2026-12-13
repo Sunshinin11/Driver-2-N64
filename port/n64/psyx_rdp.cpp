@@ -715,12 +715,23 @@ static __attribute__((noinline)) void upload_pal_bank_slow(int pkey, int clut);
 static void pal_select_bank(int b);
 // mapa direto CLUT -> banco da TMEM (validado pela versao da celula da VRAM e pelo dono atual do banco): as quads alternam entre
 // poucas paletas, e sem o mapa cada troca passava pelo caminho lento (cache de paletas + varredura dos 15 bancos)
+// Console real (o Ares nao reproduz): em menus, logos e telas de carregamento um bloco da imagem saia com o conteudo de
+// outro bloco (o "D" do titulo no topo, um retangulo preto no texto legal). Fora do jogo (d2_fe_safe, ligado pelo motor)
+// a CPU espera o RDP terminar o que ja foi enviado antes de qualquer carga de textura/paleta ou troca de descritor:
+// nenhuma carga alcanca uma primitiva anterior. Essas telas nao tem orcamento de quadro; o jogo nao passa por aqui.
+int d2_fe_safe = 1;
+#ifndef D2_FE_NO_SERIAL
+static inline void d2_fe_serial(void) { if (__builtin_expect(d2_fe_safe, 0)) rdp_wait_idle_s(6); }
+#else
+static inline void d2_fe_serial(void) {}
+#endif
 static struct { int pkey; unsigned int vw, cver; int bank; } s_pbMap[256];
 static inline void upload_pal_bank(int clut)
 {
     const int pkey = clut | (s_palIA ? 0x10000 : 0);
     const unsigned int cver = D2_PAL_CVER(clut);
     if (__builtin_expect(pkey == s_pbClut && s_pbCver == cver && s_curBank > 0 && s_bank[s_curBank].clut == pkey, 1)) { s_bank[s_curBank].lru = ++s_bankLru; return; }
+    d2_fe_serial();
     const int mi = (pkey ^ (pkey >> 4)) & 255;
     const int mb = s_pbMap[mi].bank;
     if (s_pbMap[mi].pkey == pkey && s_pbMap[mi].cver == cver && mb > 0 && s_bank[mb].clut == pkey)
@@ -1107,6 +1118,7 @@ static __attribute__((noinline, cold)) bool upload_region_slow(int page, int clu
 static bool upload_region(int page, int clut, int u0, int v0, int w, int h, int step)
 {
     if (w <= 0 || h <= 0) return false;
+    d2_fe_serial();
     const int px = (page & 15) * 64, py = ((page >> 4) & 1) * 256;
     if (!s_curRgbaMode && s_texFormat == TF_4_BIT && step == 1 && w <= 64 && h <= 64)
     {
@@ -1138,6 +1150,7 @@ static bool upload_pal(int clut)
 {
     const int pkey = clut | (s_palIA ? 0x10000 : 0);
     if (s_lastUp.clut == pkey && s_lastUp.fmt == s_texFormat && s_lastUp.palVer == s_vramWrites && s_lastUp.slot != 0) return false;
+    d2_fe_serial();
     int cx, cy; d2_clut_xy((unsigned)clut & 0xFFFF, &cx, &cy);
     const int n = s_texFormat == TF_4_BIT ? 16 : 256;
     s_palIdx = (s_palIdx + 1) % PAL_RING;
@@ -1526,6 +1539,28 @@ void PsyX_EndScene(void)
             now = d2_sys_vbl_count();
         }
         lastShow = now;
+    }
+#endif
+#ifdef D2_FE_DUMP
+    {   // diagnostico visual (so ROM de medicao): despeja o quadro desenhado (RGBA16 320x240, hexadecimal) a cada
+        // D2_FE_DUMP quadros apresentados, ate 150 despejos, para ver menus e logos fora do console
+        static unsigned feN, feShot; surface_t *fbd = s_fb;
+        if (++feN % D2_FE_DUMP == 0 && feShot < 150 && fbd)
+        {
+            rspq_wait();
+            static const char hx[] = "0123456789abcdef";
+            static char line[16 + 320 * 4 + 2];
+            const unsigned id = 100 + feShot++;
+            debugf("[fedump] id=%u quadro=%u vbl=%d\n", id, feN, d2_sys_vbl_count());
+            for (int y = 0; y < 240; y++)
+            {
+                int o = snprintf(line, sizeof line, "[fb%u] %03d ", id, y);
+                const uint16_t *row = (const uint16_t *)((uint8_t *)fbd->buffer + y * fbd->stride);
+                for (int x = 0; x < 320; x++) { const uint16_t v = ((volatile const uint16_t *)UncachedAddr(row))[x]; line[o++] = hx[v >> 12]; line[o++] = hx[(v >> 8) & 15]; line[o++] = hx[(v >> 4) & 15]; line[o++] = hx[v & 15]; }
+                line[o++] = '\n'; line[o] = 0;
+                debugf("%s", line);
+            }
+        }
     }
 #endif
     rdpq_detach_show();
