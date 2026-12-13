@@ -744,6 +744,10 @@ static void pal_select_bank(int b)
 {
     if (s_d2gpuOvl)
     {
+        // o SET_TILE cru do overlay passa por fora do autosync da rdpq: sem isto, o triangulo anterior ainda em
+        // andamento no RDP (console real) termina de ser desenhado com o banco de paleta novo
+        __rdpq_autosync_change(AUTOSYNC_TILE(0));
+        __rdpq_autosync_use(AUTOSYNC_TILE(0));
         track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_SET_TILE_PAL, 0, (uint32_t)b);
         s_curBank = b;
@@ -831,7 +835,10 @@ static bool upload_win(int px, int py, int clut, int u0, int v0, int w, int h)
     bx -= base;
     if (s_d2gpuOvl)
     {
-        // LOAD_TILE do RDP escrito pelo proprio overlay (sem trocar de overlay do RSP)
+        // LOAD_TILE do RDP escrito pelo proprio overlay (sem trocar de overlay do RSP); o autosync da rdpq precisa saber
+        // que o TILE6 e a TMEM mudam aqui (SYNC_TILE/SYNC_LOAD so quando ha uso pendente) e que o TILE6 fica em uso
+        __rdpq_autosync_change(AUTOSYNC_TILE(6) | AUTOSYNC_TMEM(0));
+        __rdpq_autosync_use(AUTOSYNC_TILE(6));
         track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_LOAD_WIN, 0,
             (0x34u << 24) | (((uint32_t)(bx * 4) & 0xFFF) << 12) | ((uint32_t)(by * 4) & 0xFFF),
@@ -1053,6 +1060,7 @@ static int clip_poly_screen(const DV *in, int n, DV *out, int axis, float bound,
 }
 
 extern "C" void __rdpq_autosync_use(uint32_t res);
+extern "C" void __rdpq_autosync_change(uint32_t res);
 // versao enxuta de rdpq_triangle_rsp: sem floorf/floor/divisao por vertice (w e sempre 1.0)
 static inline int fl4(float v) { return (int)(v * 4.0f + 16384.0f) - 16384; }      // floor(v*4) para |v| < 4096
 static inline void emit_tri(bool tex, const DV &a, const DV &b, const DV &c, float ou, float ov, float sc, float sx, float sy)
@@ -1964,11 +1972,9 @@ static bool rsp_ft4(const short *xs, const short *ys, const unsigned char *us, c
         track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_SET_TEX_ORIGIN, 0, ((uint32_t)(uint16_t)s_upOu << 16) | ((uint32_t)(uint16_t)s_upOv & 0xFFFF));
     }
-    if (s_tmemDirty)
-    {
-        __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
-        s_tmemDirty = false;
-    }
+    // marca o uso em toda primitiva do overlay (barato: OR num campo da rdpq), para o autosync acertar as proximas trocas
+    __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
+    s_tmemDirty = false;
     const uint32_t xy0 = ((uint32_t)(uint16_t)xs[0] << 16) | (uint16_t)ys[0], xy1 = ((uint32_t)(uint16_t)xs[1] << 16) | (uint16_t)ys[1];
     const uint32_t xy2 = ((uint32_t)(uint16_t)xs[2] << 16) | (uint16_t)ys[2], xy3 = ((uint32_t)(uint16_t)xs[3] << 16) | (uint16_t)ys[3];
     const uint32_t uv01 = ((uint32_t)us[0] << 24) | ((uint32_t)vs[0] << 16) | ((uint32_t)us[1] << 8) | vs[1];
@@ -2016,11 +2022,9 @@ static bool rsp_gt3(const short *xs, const short *ys, const unsigned char *us, c
         track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_SET_TEX_ORIGIN, 0, ((uint32_t)(uint16_t)s_upOu << 16) | ((uint32_t)(uint16_t)s_upOv & 0xFFFF));
     }
-    if (s_tmemDirty)
-    {
-        __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
-        s_tmemDirty = false;
-    }
+    // marca o uso em toda primitiva do overlay (barato: OR num campo da rdpq), para o autosync acertar as proximas trocas
+    __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
+    s_tmemDirty = false;
     const uint32_t xy0 = ((uint32_t)(uint16_t)xs[0] << 16) | (uint16_t)ys[0], xy1 = ((uint32_t)(uint16_t)xs[1] << 16) | (uint16_t)ys[1];
     const uint32_t xy2 = ((uint32_t)(uint16_t)xs[2] << 16) | (uint16_t)ys[2];
     const uint32_t uv01 = ((uint32_t)us[0] << 24) | ((uint32_t)vs[0] << 16) | ((uint32_t)us[1] << 8) | vs[1];
