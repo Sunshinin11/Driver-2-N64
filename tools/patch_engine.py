@@ -1223,7 +1223,9 @@ PATCHES[:] = [x for x in PATCHES if x[0] not in patch_gte_removal.GONE]
 REGEX[:] = [x for x in REGEX if x[0] not in patch_gte_removal.GONE]
 
 # --- telemetria: ticks por regiao (carros/predios/tiles), lidos em psyx_rdp.cpp ([custo]) ---
-P("Game/C/draw.c", '#include "event.h"', '#include "event.h"\n#include "d2_ticks.h"')
+P("Game/C/draw.c", '#include "event.h"', '#include "event.h"\n#include "d2_t3d_world.h"\n#include "d2_ticks.h"')
+# motores ja remendados: os dois remendos antigos de include se realimentavam e repetiam as linhas a cada build
+R("Game/C/draw.c", r'(#include "d2_t3d_world\.h"\n#include "d2_ticks\.h"\n)(?:#include "d2_t3d_world\.h"\n#include "d2_ticks\.h"\n)+', r'\1')
 P("Game/C/draw.c", '    DrawCpuSample cpuSample(cpuWindow, "cars");\n#endif', '    DrawCpuSample cpuSample(cpuWindow, "cars");\n#endif\n\tD2TickScope d2TkCars(&d2_tk_cars);')
 P("Game/C/draw.c", '    DrawCpuSample cpuSample(cpuWindow, "buildings");\n#endif', '    DrawCpuSample cpuSample(cpuWindow, "buildings");\n#endif\n\tD2TickScope d2TkBlds(&d2_tk_blds);')
 P("Game/C/tile.c", '#include "d2_ground.h"\n#include "psx/gtereg.h"', '#include "d2_ground.h"\n#include "d2_ticks.h"\n#include "psx/gtereg.h"')
@@ -1583,7 +1585,6 @@ P("Game/C/draw.c",
 
 # --- experimento: predios/tiles na fila do mundo Tiny3D (RSP faz transformacao/recorte). So com D2_T3D_WORLD=1 e
 # -DD2_T3D_QUEUE (ganchos de aafba73, desligados em a30b79d sem registro do motivo); no build padrao nada muda.
-P("Game/C/draw.c", '#include "event.h"\n#include "d2_ticks.h"', '#include "event.h"\n#include "d2_t3d_world.h"\n#include "d2_ticks.h"')
 P("Game/C/draw.c",
   "\t\telse\n\t\t\tPlotBuildingModel(model, cop->yang, &plotContext);",
   "\t\telse\n\t\t{\n#ifdef D2_T3D_QUEUE\n\t\t\tint t3dIdx = cop->type;\n\t\t\tif (Z > DRAW_LOD_DIST_LOW + DRAW_LOD_DIST_LOW / 4 && Low2LowerDetailTable && Low2LowerDetailTable[t3dIdx] != 0xFFFF)\n\t\t\t\tt3dIdx = Low2LowerDetailTable[t3dIdx];\n\t\t\tif (d2_t3d_has_model(t3dIdx))\n\t\t\t\td2_t3d_queue_building(t3dIdx, cop->yang, Z, d2xf.tr[0], d2xf.tr[1], d2xf.tr[2]);\n\t\t\telse\n#endif\n\t\t\tPlotBuildingModel(model, cop->yang, &plotContext);\n\t\t}")
@@ -1608,6 +1609,32 @@ P('Game/C/main.c',
   "void State_GameInit(void* param)\n{\n\tSTREAM_SOURCE* plStart;\n\tint i, musicType;\n\tchar padid;\n",
   "extern \"C\" void d2_display_set(int hires);\nvoid State_GameInit(void* param)\n{\n\tSTREAM_SOURCE* plStart;\n\tint i, musicType;\n\tchar padid;\n\n\td2_display_set(0);\n")
 
+# teto global de carros: no PS1 a perseguicao gravada (gInGameChaseActive) passava por cima de maxCivCars para repetir o
+# transito gravado; com o teto de 50% do N64 isso dobrava os carros na missao 2 (13 de transito contra 6). O teto agora vale
+# sempre. O ping gravado que vencer com o teto cheio e consumido e descartado (a linha do tempo da gravacao segue; o carro
+# da perseguicao, o do script e os da policia nao passam por aqui, e policia e transito dividem o mesmo numCivCars)
+P('Game/C/civ_ai.c',
+  "\tif (numCivCars >= maxCivCars - 1 && gInGameChaseActive == 0)\n\t{\n\t\tPingOutCivsOnly = 1;\n\t\treturn 0;\n\t}",
+  "\tif (numCivCars >= maxCivCars - 1)\n\t{\n\t\tif (gInGameChaseActive != 0 && requestCopCar == 0 && IsPingInfoAvailable())\n\t\t{\n\t\t\tchar d2DropCookie;\n\t\t\t(void)GetPingInfo(&d2DropCookie);\n\t\t}\n\t\tPingOutCivsOnly = 1;\n\t\treturn 0;\n\t}")
+# diagnostico (so ROM de medicao): -DD2_DIAG_NO_FAIL ignora a falha de missao, para a rota cega do bench seguir dentro
+# da missao (o script, a perseguicao e o transito continuam rodando normalmente)
+P('Game/C/mission.c',
+  "void SetMissionFailed(FAIL_REASON reason)\n{\n",
+  "void SetMissionFailed(FAIL_REASON reason)\n{\n#ifdef D2_DIAG_NO_FAIL\n\treturn;\n#endif\n")
+P('Game/C/mission.c',
+  "void SetMissionOver(PAUSEMODE mode)\n{\n",
+  "void SetMissionOver(PAUSEMODE mode)\n{\n#ifdef D2_DIAG_NO_FAIL\n\tif (mode == PAUSEMODE_GAMEOVER) return;\n#endif\n")
+P('Game/C/main.c',
+  "void EnablePause(PAUSEMODE mode)\n{\n",
+  "void EnablePause(PAUSEMODE mode)\n{\n#if D2_LOG\n\tfprintf(stderr, \"[pausa] modo=%d cc=%d pad=%d npc=%d corte=%d perseg=%d fade=%d paddp=%x\\n\", (int)mode, CameraCnt, pad_connected, NoPlayerControl, gInGameCutsceneActive, gInGameChaseActive, bMissionTitleFade, (unsigned)Pads[0].dirnew);\n#endif\n#ifdef D2_DIAG_NO_FAIL\n\tif (mode != PAUSEMODE_COMPLETE) return;\n#endif\n")
+R('Game/C/main.c', r'#if D2_LOG\n\tfprintf\(stderr, "\[pausa\] modo=%d cc=%d pad=%d npc=%d\\n"[^\n]*\n#endif\n', '')
+P('Game/C/main.c',
+  "\t// step physics engine\n\tif (pauseflag)\n",
+  "\t// step physics engine\n#ifdef D2_DIAG_NO_FAIL\n\tpauseflag = 0;\t// medicao: a rota cega nunca para numa pausa automatica\n#endif\n\tif (pauseflag)\n")
+# medicao (D2_LOG): carros ativos por tipo a cada 300 quadros ([carros] media/maximo), para provar o teto por missao
+P('Game/C/main.c',
+  "\t\t{ extern void d2_ph_pop_logic(void); d2_ph_pop_logic(); }\n",
+  "\t\t{ extern void d2_ph_pop_logic(void); d2_ph_pop_logic(); }\n#if D2_LOG\n\t\t{\n\t\t\tstatic int cN, cSum[8], cMax[8], copSum, copMax, chase;\n\t\t\tint c[8] = { 0 }, cop = 0;\n\t\t\tfor (int ci = 0; ci < MAX_CARS; ci++) { int t = car_data[ci].controlType; if (t >= 0 && t < 8) c[t]++; if (t == CONTROL_TYPE_CIV_AI && (car_data[ci].controlFlags & CONTROL_FLAG_COP)) cop++; }\n\t\t\tfor (int ci = 1; ci < 8; ci++) { cSum[ci] += c[ci]; if (c[ci] > cMax[ci]) cMax[ci] = c[ci]; }\n\t\t\tcopSum += cop; if (cop > copMax) copMax = cop; if (gInGameChaseActive) chase++;\n\t\t\tif (++cN == 300)\n\t\t\t{\n\t\t\t\tint tot = 0, totMax = 0; for (int ci = 2; ci < 8; ci++) { if (ci == 5 || ci == 6) continue; tot += cSum[ci]; }\n\t\t\t\tfprintf(stderr, \"[carros] cc=%d missao=%d total_med=%d.%02d civ=%d.%02d/%d cop_civ=%d.%02d/%d pursuer=%d.%02d/%d lead=%d.%02d/%d cutscene=%d.%02d/%d numCiv=%d maxCiv=%d maxCop=%d perseg=%d/300\\n\", CameraCnt, gCurrentMissionNumber, tot / 300, (tot % 300) / 3, cSum[2] / 300, (cSum[2] % 300) / 3, cMax[2], copSum / 300, (copSum % 300) / 3, copMax, cSum[3] / 300, (cSum[3] % 300) / 3, cMax[3], cSum[4] / 300, (cSum[4] % 300) / 3, cMax[4], cSum[7] / 300, (cSum[7] % 300) / 3, cMax[7], numCivCars, maxCivCars, maxCopCars, chase);\n\t\t\t\t(void)totMax; cN = 0; copSum = copMax = chase = 0; for (int ci = 0; ci < 8; ci++) cSum[ci] = cMax[ci] = 0;\n\t\t\t}\n\t\t}\n#endif\n")
 # medicao (D2_LOG): tempo exclusivo da logica (laco do StepGame) para a linha [fase]
 P('Game/C/main.c',
   "\t\twhile (--cnt >= 0)\n\t\t{\n\t\t\tif (cnt != 0)\n\t\t\t\tInitCamera(&MainPlayer);\n\t\t\tStepGame();",
