@@ -47,6 +47,23 @@ O código original em C/C++ executa diretamente no processador MIPS VR4300 do N6
 - **Suporte Multicidades**: O build padrão embute a cidade de Chicago para garantir estabilidade e tempos ágeis de compilação. As cidades de Havana, Rio de Janeiro e Las Vegas requerem ativação seletiva através de sinalizadores do Makefile.
 - **Teto do hardware**: A RAM está no limite (cerca de 10 KB livres em jogo), por isso os menus continuam em 320x240; o modo 512x480 existe como experimento (`-DD2_HIRES_FE`), mas não cabe na memória.
 
+### Atualizações Recentes (dezembro de 2026)
+- **Fundo do menu corrigido no console real**: o fundo dos menus aparecia quebrado no N64 (faltava um pedaço, que surgia embaixo), mas normal no Ares. O microcódigo `rsp_d2gpu.S` agora emite os `SYNC_TILE`/`SYNC_PIPE` que o RDP exige nos comandos crus de paleta e de janela de textura, como a rdpq faz; validador da rdpq limpo no menu.
+- **Menos trocas de overlay do RSP**: carga de paleta (LoadTlut) e imagem da janela de textura passaram para o overlay d2gpu; trocas de microcódigo caíram de 507 para 110 por quadro.
+- **Otimização de CPU (Etapa 1)**: `-ftrivial-auto-var-init=uninitialized` nos arquivos quentes (−1,5% de tempo na rota de teste); `-O3` foi testado e descartado (+4,1%).
+- **RAM recuperada**: bitmap da tabela de ordenação (OT) só sobre o pool dos dois OTs (128 KB → 1 KB) e metade esquerda da VRAM numa cópia só (−512 KB); cache de LEVPACK com 4 blocos por padrão (−2,0%, p95 −4%). Imagem idêntica (mesmo hash de quadro).
+- **Teto de carros também na missão 2**: o limite global de trânsito agora vale durante a perseguição gravada (de 13 para 6 carros de trânsito), com prioridade roteiro > polícia > trânsito.
+- **HUD de diagnóstico** (`-DD2_DPC_HUD=1`, só em ROM de diagnóstico): 8 linhas na tela — FPS, % do RDP ocupado, % da TMEM ocupada, % do quadro gasto pela CPU, minutos desde que o console ligou, nível de procurado (%), viaturas ativas e carros ativos. L+R+Start liga/desliga. As linhas 2 e 3 só medem no console real.
+- **Opções experimentais desligadas por padrão**: sync seletivo do RDP no microcódigo (`-DD2_SYNC_SELETIVO`), estatísticas de atlas/VRAM (`-DD2_TEX_STATS`), sessão longa em loop (`-DD2_BENCH_LOOP=N`) e troca de missão/cidade com medição de heap (`-DD2_DIAG_TROCA=N`). Os três últimos são só para builds de medição.
+- **Lentidão progressiva investigada**: 20,7 minutos de jogo contínuo no Ares não mostraram queda (última volta −0,2% contra a primeira); heap, cache de texturas, fila de streaming, áudio e número de carros ficaram estáveis. O HUD de diagnóstico serve para confirmar no console real.
+- **A ROM de jogar não muda com nenhuma das opções acima**: elas só entram quando o sinalizador é passado.
+
+Para gerar a ROM de diagnóstico com o HUD:
+```bash
+bash build.sh D2_EXTRA="-DD2_DPC_HUD=1"
+```
+(no Windows: `build_d2.ps1 -Extra '-DD2_DPC_HUD=1'`)
+
 ### Atualizações Recentes (novembro de 2026)
 - **Ritmo de quadros estável**: O jogo trava em no máximo 20 FPS por padrão (`FRAME_PACE=3`, intervalo mínimo de 3 VBlanks), com menos oscilação entre quadros. `FRAME_PACE=0` libera o ritmo.
 - **Otimizações de CPU/RSP**: Paletas validadas por célula de VRAM, spool de fase fatiado entre quadros, leitura de LEVPACK por DMA, microcódigo RSP fatorado (mais IMEM livre) e POLY_FT3 transformado no RSP.
@@ -257,6 +274,23 @@ The game's original C/C++ logic runs natively on the N64's MIPS VR4300 processor
 - **Framerate in Dense Scenes**: In scenes with complex building clusters and multiple police cars in pursuit, framerate drops may occur. Profiling and microcode optimization remain ongoing.
 - **Multi-City Configuration**: The default build targets Chicago to maintain fast compilation and stability. Havana, Rio de Janeiro, and Las Vegas can be enabled through Makefile flags.
 - **Hardware ceiling**: RAM is at the limit (about 10 KB free in-game), so menus stay at 320x240; a 512x480 mode exists as an experiment (`-DD2_HIRES_FE`) but does not fit in memory.
+
+### Recent Updates (December 2026)
+- **Menu background fixed on real hardware**: menu backgrounds were broken on the N64 (a piece was missing and showed up at the bottom) while looking fine in Ares. The `rsp_d2gpu.S` microcode now emits the `SYNC_TILE`/`SYNC_PIPE` the RDP requires around raw palette and texture-window commands, as rdpq does; the rdpq validator is clean in the menu.
+- **Fewer RSP overlay switches**: palette loads (LoadTlut) and the texture-window image moved into the d2gpu overlay; microcode switches dropped from 507 to 110 per frame.
+- **CPU optimization (Stage 1)**: `-ftrivial-auto-var-init=uninitialized` on hot files (−1.5% time on the test route); `-O3` was tested and rejected (+4.1%).
+- **RAM recovered**: ordering-table (OT) bitmap now covers only the pool of the two OTs (128 KB → 1 KB) and the left half of VRAM is kept in a single copy (−512 KB); LEVPACK cache uses 4 blocks by default (−2.0%, p95 −4%). Identical image (same frame hash).
+- **Car cap now also in mission 2**: the global traffic limit also applies during the recorded chase (13 → 6 traffic cars), with priority script > police > traffic.
+- **Diagnostic HUD** (`-DD2_DPC_HUD=1`, diagnostic ROM only): 8 on-screen lines — FPS, % RDP busy, % TMEM busy, % of the frame spent on the CPU, minutes since power-on, wanted level (%), active police cars and active cars. L+R+Start toggles it. Lines 2 and 3 only measure on real hardware.
+- **Experimental options, off by default**: selective RDP sync in the microcode (`-DD2_SYNC_SELETIVO`), atlas/VRAM statistics (`-DD2_TEX_STATS`), long looped session (`-DD2_BENCH_LOOP=N`) and mission/city switching with heap reports (`-DD2_DIAG_TROCA=N`). The last three are for measurement builds only.
+- **Progressive slowdown investigated**: 20.7 minutes of continuous play in Ares showed no drop (last lap −0.2% vs the first); heap, texture cache, streaming queue, audio and car count stayed flat. The diagnostic HUD is there to confirm it on real hardware.
+- **The play ROM is unchanged by all the options above**: they only take effect when the flag is passed.
+
+To build the diagnostic ROM with the HUD:
+```bash
+bash build.sh D2_EXTRA="-DD2_DPC_HUD=1"
+```
+(on Windows: `build_d2.ps1 -Extra '-DD2_DPC_HUD=1'`)
 
 ### Recent Updates (November 2026)
 - **Stable frame pacing**: The game is capped at 20 FPS by default (`FRAME_PACE=3`, minimum of 3 VBlanks per frame) for fewer ups and downs. `FRAME_PACE=0` uncaps it.
