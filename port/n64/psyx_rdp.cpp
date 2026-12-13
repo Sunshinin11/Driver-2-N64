@@ -19,6 +19,8 @@ extern "C" {
 #include "d2_ground.h"
 #include "d2_ticks.h"
 #include "d2_phase.h"
+extern "C" void __rdpq_autosync_use(uint32_t res);
+extern "C" void __rdpq_autosync_change(uint32_t res);
 extern "C" void d2_lpk_report(void);
 extern "C" { unsigned int d2_tk_cars, d2_tk_blds, d2_tk_tiles; }
 // memset rapido (o da libc roda ~1 ciclo/byte): preenche com palavras de 64 bits; usado via --wrap=memset (Makefile.d2).
@@ -86,7 +88,8 @@ static bool s_perspOn;               // perspectiva do RDP ligada (so o chao usa
 static int s_benchTris, s_benchTex;
 static int s_triCount, s_texTriCount, s_subTri, s_calls; static unsigned s_areaH[6];
 static int s_scx0, s_scy0, s_scx1 = SCREEN_W, s_scy1 = SCREEN_H;
-static int s_clipKey[6] = { -1 };   // ultimo recorte aplicado (GR_SetupClipMode so reconfigura quando muda)
+static int s_clipKey[6] = { -1 };
+static bool s_envDirty = true;      // 1f: recorte/tela possivelmente mudados (ver check_clip_fast)   // ultimo recorte aplicado (GR_SetupClipMode so reconfigura quando muda)
 static bool s_rdpInit;
 
 // Fase 4: Instrumentacao detalhada de cobertura e diagnostico
@@ -746,7 +749,7 @@ static void pal_select_bank(int b)
     {
         // o SET_TILE cru do overlay passa por fora do autosync da rdpq: sem isto, o triangulo anterior ainda em
         // andamento no RDP (console real) termina de ser desenhado com o banco de paleta novo
-        __rdpq_autosync_change(AUTOSYNC_TILE(0));
+        // (o SYNC_TILE vai no proprio comando do overlay: sem troca para o overlay da rdpq)
         __rdpq_autosync_use(AUTOSYNC_TILE(0));
         track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_SET_TILE_PAL, 0, (uint32_t)b);
@@ -837,7 +840,7 @@ static bool upload_win(int px, int py, int clut, int u0, int v0, int w, int h)
     {
         // LOAD_TILE do RDP escrito pelo proprio overlay (sem trocar de overlay do RSP); o autosync da rdpq precisa saber
         // que o TILE6 e a TMEM mudam aqui (SYNC_TILE/SYNC_LOAD so quando ha uso pendente) e que o TILE6 fica em uso
-        __rdpq_autosync_change(AUTOSYNC_TILE(6) | AUTOSYNC_TMEM(0));
+        // (SYNC_TILE e SYNC_LOAD vao no proprio comando do overlay; a rdpq so precisa saber que o TILE6 fica em uso)
         __rdpq_autosync_use(AUTOSYNC_TILE(6));
         track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_LOAD_WIN, 0,
@@ -1059,8 +1062,6 @@ static int clip_poly_screen(const DV *in, int n, DV *out, int axis, float bound,
     return m;
 }
 
-extern "C" void __rdpq_autosync_use(uint32_t res);
-extern "C" void __rdpq_autosync_change(uint32_t res);
 // versao enxuta de rdpq_triangle_rsp: sem floorf/floor/divisao por vertice (w e sempre 1.0)
 static inline int fl4(float v) { return (int)(v * 4.0f + 16384.0f) - 16384; }      // floor(v*4) para |v| < 4096
 static inline void emit_tri(bool tex, const DV &a, const DV &b, const DV &c, float ou, float ov, float sc, float sx, float sy)
@@ -1193,7 +1194,7 @@ char PsyX_BeginScene(void)
     if (s_endStamp[d2_rdp_frames & 1] > s_doneCounter) s_doneCounter = s_endStamp[d2_rdp_frames & 1];   // o quadro de 2 EndScene atras ja foi exibido => RDP terminou
     rdpq_attach(s_fb, NULL);
     rdpq_set_scissor(0, 0, SCREEN_W, SCREEN_H);
-    s_scx0 = 0; s_scy0 = 0; s_scx1 = SCREEN_W; s_scy1 = SCREEN_H; s_clipKey[0] = -2;
+    s_scx0 = 0; s_scy0 = 0; s_scx1 = SCREEN_W; s_scy1 = SCREEN_H; s_clipKey[0] = -2; s_envDirty = true;
     uint8_t r = 0, g = 0, b = 0;
     if (activeDrawEnv.isbg) { r = activeDrawEnv.r0; g = activeDrawEnv.g0; b = activeDrawEnv.b0; }
     rdpq_set_mode_fill(RGBA32(r, g, b, 255));
@@ -1498,6 +1499,9 @@ static inline void check_clip(void)
         GR_SetupClipMode(&c, 1);
 }
 
+// 1f: o recorte/tela so mudam por PutDrawEnv/PutDispEnv (antes do DrawOTag) ou por pacote DR_* dentro da OT;
+// a validacao completa so roda quando um desses aconteceu, nao a cada primitiva
+static inline void check_clip_fast(void) { if (__builtin_expect(s_envDirty, 0)) { check_clip(); s_envDirty = false; } }
 static bool s_noSizeLimit = false;
 
 static void tri_core(const PV *A, const PV *B, const PV *C, int page, int clut)
@@ -2187,7 +2191,7 @@ static int d2_native_ft4_inner(POLY_FT4 *p, const unsigned short *depth)
 {
     if (!activeDrawEnv.dfe || !s_scene) return 9;
     if (!ensure_slots()) return 9;
-    check_clip();
+    check_clip_fast();
     activeDrawEnv.tpage = p->tpage;
     s_texFormat = (TexFormat)((p->tpage >> 7) & 3);
     begin_batch(s_texFormat != TF_32_BIT_RGBA, BM_NONE);
@@ -2223,7 +2227,7 @@ int d2_native_rect(P_TAG *tag)
     else return 0;
     if (!activeDrawEnv.dfe || !s_scene || w <= 0 || h <= 0) return len;
     if (!ensure_slots()) return len;
-    check_clip();
+    check_clip_fast();
     const BlendMode bm = fe_semi((code & 2) ? (BlendMode)(((activeDrawEnv.tpage >> 5) & 3) + 1) : BM_NONE, tex);
     if (tex) s_texFormat = (TexFormat)((activeDrawEnv.tpage >> 7) & 3);
     begin_batch(tex && s_texFormat != TF_32_BIT_RGBA, bm);
@@ -2269,7 +2273,7 @@ int d2_native_line(P_TAG *tag)
     if(type==0x50 && sub!=0) return sub==8 ? 7 : sub==12 ? 9 : 0;
     const int len=type==0x50?4:(sub==0?3:sub==8?5:6);
     if (!activeDrawEnv.dfe || !s_scene || !ensure_slots()) return len;
-    check_clip();
+    check_clip_fast();
     const BlendMode bm=(tag->code&2)?(BlendMode)(((activeDrawEnv.tpage>>5)&3)+1):BM_NONE;
     if(type==0x50){
         LINE_G2 *p=(LINE_G2*)tag;
@@ -2292,9 +2296,9 @@ int d2_native_drawenv(P_TAG *tag)
         switch((code>>24)&15) {
         case 1: activeDrawEnv.tpage=code&0x1ff; activeDrawEnv.dtd=(code>>9)&1; activeDrawEnv.dfe=(code>>10)&1; break;
         case 2: activeDrawEnv.tw.w=code&31; activeDrawEnv.tw.h=(code>>5)&31; activeDrawEnv.tw.x=(code>>10)&31; activeDrawEnv.tw.y=(code>>15)&31; break;
-        case 3: activeDrawEnv.clip.x=code&1023; activeDrawEnv.clip.y=(code>>10)&1023; break;
-        case 4: activeDrawEnv.clip.w=(code&1023)-activeDrawEnv.clip.x; activeDrawEnv.clip.h=((code>>10)&1023)-activeDrawEnv.clip.y; break;
-        case 5: activeDrawEnv.ofs[0]=code&2047; activeDrawEnv.ofs[1]=(code>>11)&2047; break;
+        case 3: s_envDirty=true; activeDrawEnv.clip.x=code&1023; activeDrawEnv.clip.y=(code>>10)&1023; break;
+        case 4: s_envDirty=true; activeDrawEnv.clip.w=(code&1023)-activeDrawEnv.clip.x; activeDrawEnv.clip.h=((code>>10)&1023)-activeDrawEnv.clip.y; break;
+        case 5: s_envDirty=true; activeDrawEnv.ofs[0]=code&2047; activeDrawEnv.ofs[1]=(code>>11)&2047; break;
         case 6: break; /* mask bit ainda nao e suportado pelo renderer atual */
         case 0: return done;
         default: break;
@@ -2353,6 +2357,7 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
 }
 extern "C" int d2_native_draw_prim(P_TAG *tag)
 {
+    s_envDirty = true;
     const int n = d2_native_dispatch(tag);
     if (__builtin_expect(n <= 0, 0)) debugf("[native-gpu] primitiva isolada desconhecida code=%02x\n", tag ? tag->code : 0);
     return n;
@@ -2439,6 +2444,7 @@ extern "C" void d2_audio_mix(void);
 static void d2_native_draw_ot_inner(u_long *ot);
 extern "C" void d2_native_draw_ot(u_long *ot)
 {
+    s_envDirty = true;   // o jogo pode ter chamado PutDrawEnv/PutDispEnv desde o ultimo desenho
     d2_ph_push(D2PH_DISPATCH); d2_native_draw_ot_inner(ot); d2_ph_pop();
 }
 static void d2_native_draw_ot_inner(u_long *ot)
@@ -2526,7 +2532,7 @@ int d2_direct_poly(P_TAG *tag)
         activeDrawEnv.tpage = tpage;
         if (__builtin_expect(!activeDrawEnv.dfe || !s_scene, 0)) return 9;
         if (!ensure_slots()) return 9;
-        check_clip();
+        check_clip_fast();
         s_texFormat = (TexFormat)((tpage >> 7) & 3);
         const bool texOk = (s_texFormat != TF_32_BIT_RGBA);
         begin_batch(texOk, BM_NONE);
@@ -2555,7 +2561,7 @@ int d2_direct_poly(P_TAG *tag)
         activeDrawEnv.tpage = tpage;
         if (__builtin_expect(!activeDrawEnv.dfe || !s_scene, 0)) return 9;
         if (!ensure_slots()) return 9;
-        check_clip();
+        check_clip_fast();
         s_directFt4Total++;
         s_texFormat = (TexFormat)((tpage >> 7) & 3);
         const BlendMode bm = (BlendMode)(((activeDrawEnv.tpage >> 5) & 3) + 1);
@@ -2617,7 +2623,7 @@ int d2_direct_poly(P_TAG *tag)
 
 
     // recorte (clip) do ambiente de desenho
-    check_clip();
+    check_clip_fast();
     s_texFormat = tex ? (TexFormat)((tpage >> 7) & 3) : s_texFormat;
     const BlendMode bm = fe_semi(semi ? (BlendMode)(((activeDrawEnv.tpage >> 5) & 3) + 1) : BM_NONE, tex);
     const bool texOk = tex && s_texFormat != TF_32_BIT_RGBA;

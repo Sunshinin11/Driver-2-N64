@@ -101,12 +101,15 @@ D2G_Cmd_SetTilePal:
     jal RSPQCmd_RdpAppendBuffer
     nop
 
-    lui a0, 0x3540
-    ori a0, a0, 0x0800
-    andi a1, a1, 0xF
-    sll a1, a1, 20
+    # SYNC_TILE + SET_TILE: o triangulo anterior ainda pode estar lendo o TILE0 no RDP (console real)
+    andi a3, a1, 0xF
+    sll a3, a3, 20
+    lui a0, 0x2800
+    li a1, 0
+    lui a2, 0x3540
+    ori a2, a2, 0x0800
 
-    jal RDPQ_Write8
+    jal RDPQ_Write16
     nop
 
     j RDPQ_Finalize
@@ -125,7 +128,7 @@ D2G_Cmd_SetAlpha:
 
     #############################################################
     # D2G_Cmd_LoadWin (Command 9, size 12)
-    # SYNC_LOAD + LOAD_TILE sem trocar de overlay (a troca custava mais que a carga).
+    # SYNC_TILE + SYNC_LOAD + LOAD_TILE sem trocar de overlay (a troca custava mais que a carga).
     # a1: palavra 0 do LOAD_TILE   a2: palavra 1 do LOAD_TILE
     #############################################################
     .func D2G_Cmd_LoadWin
@@ -142,11 +145,16 @@ D2G_Cmd_LoadWin:
     jal RSPQCmd_RdpAppendBuffer
     nop
 
-    lui a0, 0x2600
+    # SYNC_TILE + SYNC_LOAD + LOAD_TILE: o LOAD_TILE reescreve o descritor do TILE6 usado pela carga anterior
+    lui a0, 0x2800
     li a1, 0
-    move a2, t8
-    move a3, t9
+    lui a2, 0x2600
+    li a3, 0
     jal RDPQ_Write16
+    nop
+    move a0, t8
+    move a1, t9
+    jal RDPQ_Write8
     nop
 
     j RDPQ_Finalize
