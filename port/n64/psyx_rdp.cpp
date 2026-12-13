@@ -850,6 +850,7 @@ static bool upload_win(int px, int py, int clut, int u0, int v0, int w, int h)
     const int base = bx >= 512 ? 512 : 0;
     const int bkey = base + (px < 512 ? 1024 : 0);
     const uint32_t imgAddr = PhysicalAddr((const char *)(px < 512 ? d2_vramLc : d2_vramR) + base);
+    const uint32_t imgArg = bkey != s_winBase ? imgAddr : 0;   // 0 = imagem de textura ja e esta (o overlay nao reenvia)
     if (!s_d2gpuOvl && bkey != s_winBase) { track_ovl_switch(0); rdpq_set_texture_image_raw(0, imgAddr, FMT_I8, SH_W * 2, 512); }
     s_winBase = bkey;
     bx -= base;
@@ -862,7 +863,7 @@ static bool upload_win(int px, int py, int clut, int u0, int v0, int w, int h)
         track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_LOAD_WIN, 0,
             (0x34u << 24) | (((uint32_t)(bx * 4) & 0xFFF) << 12) | ((uint32_t)(by * 4) & 0xFFF),
-            (6u << 24) | (((uint32_t)((bx + 32) * 4 - 4) & 0xFFF) << 12) | ((uint32_t)((by + 64) * 4 - 4) & 0xFFF), imgAddr);
+            (6u << 24) | (((uint32_t)((bx + 32) * 4 - 4) & 0xFFF) << 12) | ((uint32_t)((by + 64) * 4 - 4) & 0xFFF), imgArg);
     }
     else
     {
