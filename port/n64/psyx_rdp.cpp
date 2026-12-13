@@ -490,7 +490,7 @@ static TexSlot *get_region(int px, int py, int fmt, int u0, int v0, int w, int h
                     unsigned short *d16 = (unsigned short *)d;
                     const int x0 = (px + (u0 >> 1)) & 1023;
                     if (x0 + words <= 512)
-                        memcpy(d16, &d2_vramL[(vy & 511) * 512 + x0], (size_t)words * 2);   // metade esquerda: ja na ordem de memoria do N64
+                    { const unsigned short *srcL = &d2_vramLc[(vy & 511) * 512 + x0]; for (int k = 0; k < words; k++) d16[k] = d2_vswap(d2_vconv(srcL[k])); }   // metade esquerda: desfaz os nibbles (copia unica no formato do RDP)
                     else
                         for (int k = 0; k < words; k++) { unsigned int wv = d2_vram_rd(x0 + k, vy); d16[k] = (unsigned short)((wv << 8) | (wv >> 8)); }
                     x = words << 1;
@@ -2408,18 +2408,21 @@ static inline int d2_hibit(unsigned m)       // indice do bit mais alto (m != 0)
     return r + t[m];
 }
 // baldes ocupados: addPrim marca 1 bit por balde (indice = endereco fisico/8); o desenho percorre so os marcados e o clear zera so eles
-extern "C" { unsigned int d2_otbits[0x7FFFFF / 256 + 1]; }
+extern "C" { unsigned int d2_otbits[D2_OT_SPAN / 256 + 1]; }
+// o OT [b, b + n) esta dentro do pool coberto pelo bitmap?
+static inline bool d2_ot_covered(uintptr_t b, int n) { const uintptr_t o = b - (uintptr_t)d2_ot_pool; return o < D2_OT_SPAN && o + (uintptr_t)n * 8u <= D2_OT_SPAN; }
 extern "C" void d2_ot_clear(void *ot, int n)
 {
     const uintptr_t b = (uintptr_t)ot;
     bool known = false;
     for (int i = 0; i < s_otRegN; i++) if (s_otReg[i].base == b && s_otReg[i].n == n) { known = true; break; }
     d2_ot_register(ot, n);
-    const unsigned lo = (unsigned)((b & 0x7FFFFF) >> 3), hi = lo + (unsigned)n - 1;
-    if (!known || hi > 0xFFFFF)
+    const bool cov = d2_ot_covered(b, n);
+    const unsigned lo = (unsigned)((b - (uintptr_t)d2_ot_pool) >> 3), hi = lo + (unsigned)n - 1;
+    if (!known || !cov)
     {
         memset(ot, 0, (size_t)n * sizeof(OT_TAG));
-        if (hi <= 0xFFFFF) for (unsigned w = lo >> 5; w <= (hi >> 5); w++) d2_otbits[w] = 0;
+        if (cov) for (unsigned w = lo >> 5; w <= (hi >> 5); w++) d2_otbits[w] = 0;
         return;
     }
     unsigned int *bk = (unsigned int *)ot;
@@ -2483,11 +2486,17 @@ static void d2_native_draw_ot_inner(u_long *ot)
     static_assert(sizeof(OT_TAG) == P_LEN * sizeof(u_int), "Unexpected OT tag layout");
     uintptr_t uot_base = uot_top - (0x1080 - 1) * sizeof(OT_TAG);
     const D2OtReg *rg = d2_ot_find((uintptr_t)ot);
-    if (rg) {
+    if (rg && !d2_ot_covered(rg->base, rg->n)) {
+        // OT registrado fora do pool (ex.: OT de 1 entrada na pilha): sem bitmap, percorre os baldes do topo para a base
+        const int top = (int)(((uintptr_t)ot - rg->base) / sizeof(OT_TAG));
+        const OT_TAG *slots = (const OT_TAG*)rg->base;
+        for (int sl = top; sl >= 0; --sl)
+            for (P_TAG *pk = (P_TAG*)slots[sl].addr; pk; pk = (P_TAG*)nextPrim(pk)) d2_ot_node(pk);
+    } else if (rg) {
         const int top = (int)(((uintptr_t)ot - rg->base) / sizeof(OT_TAG));
         const OT_TAG *slots = (const OT_TAG*)rg->base;
         int nextOrd = t3d_ordered ? d2_t3d_order_peek_bucket() : -1;
-        const unsigned lo = (unsigned)((rg->base & 0x7FFFFF) >> 3), hi = lo + (unsigned)top;
+        const unsigned lo = (unsigned)((rg->base - (uintptr_t)d2_ot_pool) >> 3), hi = lo + (unsigned)top;
         int lastBlk = -1;
         for (int w = (int)(hi >> 5); w >= (int)(lo >> 5); --w) {
             unsigned m = d2_otbits[w];

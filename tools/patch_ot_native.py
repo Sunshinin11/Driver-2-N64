@@ -43,10 +43,13 @@ u_long* ClearOTagR(u_long* ot, int n)
     P('PsyCross/src/psx/LIBGPU.C',
       "\td2_ot_register(ot, n);\n\tmemset(ot, 0, (size_t)n * sizeof(OT_TAG));\n\treturn NULL;",
       "\td2_ot_clear(ot, n);\n\treturn NULL;")
-    # addPrim/addPrims marcam o balde ocupado (bitmap d2_otbits, 1 bit por balde de 8 bytes)
+    # addPrim/addPrims marcam o balde ocupado (bitmap d2_otbits, 1 bit por balde de 8 bytes). 2a: o bitmap cobre so o pool
+    # dos dois OTs (d2_ot_pool, 1 KB em vez de 128 KB para os 8 MB); um OT fora do pool nao marca bit (o desenho percorre tudo)
+    # motores ja remendados com a versao antiga: some a definicao antiga (por endereco absoluto)
+    R('PsyCross/include/psx/libgpu.h', r'#define D2_OT_MARK\(ot\) \(d2_otbits\[\(\(\(uintptr_t\)\(ot\)\) & 0x7FFFFFu\) >> 8\][^\n]*\n', '')
     P('PsyCross/include/psx/libgpu.h',
       "#if USE_PGXP && USE_EXTENDED_PRIM_POINTERS\n#define setpgxpindex",
-      "#ifdef __cplusplus\nextern \"C\" unsigned int d2_otbits[];\n#else\nextern unsigned int d2_otbits[];\n#endif\n#define D2_OT_MARK(ot) (d2_otbits[(((uintptr_t)(ot)) & 0x7FFFFFu) >> 8] |= 1u << ((((uintptr_t)(ot)) >> 3) & 31))\n#if USE_PGXP && USE_EXTENDED_PRIM_POINTERS\n#define setpgxpindex")
+      "#ifdef __cplusplus\nextern \"C\" unsigned int d2_otbits[];\n#else\nextern unsigned int d2_otbits[];\n#endif\nextern char d2_ot_pool[];\n#define D2_OT_SPAN 0x10800u\n#define D2_OT_MARK(ot) (((uintptr_t)(ot) - (uintptr_t)d2_ot_pool < D2_OT_SPAN) ? (void)(d2_otbits[((uintptr_t)(ot) - (uintptr_t)d2_ot_pool) >> 8] |= 1u << ((((uintptr_t)(ot)) >> 3) & 31)) : (void)0)\n#if USE_PGXP && USE_EXTENDED_PRIM_POINTERS\n#define setpgxpindex")
     P('PsyCross/include/psx/libgpu.h',
       "#define addPrim(ot, p)\t\tsetaddr(p, getaddr(ot)), setaddr(ot, p), setpgxpindex",
       "#define addPrim(ot, p)\t\tD2_OT_MARK(ot), setaddr(p, getaddr(ot)), setaddr(ot, p), setpgxpindex")

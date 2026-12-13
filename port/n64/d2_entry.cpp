@@ -15,8 +15,9 @@ static char g_Overlay_buffer[0x50000];
 static char g_SBank_buffer[0x1000];
 static char g_Other_buffer[0x50000];
 static char g_Other_buffer2[0x50000];
-static OTTYPE g_OT1[OTSIZE];
-static OTTYPE g_OT2[OTSIZE];
+// 2a: os dois OTs ficam num pool contiguo; o bitmap de baldes ocupados (d2_otbits) cobre so este intervalo
+char d2_ot_pool[2 * OTSIZE * sizeof(OTTYPE)] __attribute__((aligned(256)));   // declarado em libgpu.h (D2_OT_MARK)
+static_assert(2 * OTSIZE * sizeof(OTTYPE) == D2_OT_SPAN, "D2_OT_SPAN (libgpu.h) precisa bater com os dois OTs");
 static char g_PrimTab1[PRIMTAB_SIZE];
 static char g_PrimTab2[PRIMTAB_SIZE];
 // No mapa de memoria original do PS1 o replay ocupa somente o fim da RAM
@@ -44,8 +45,8 @@ extern "C" int d2_run_game(void)
     _frontend_buffer = g_Other_buffer;  // overlay legitimo do PS1 (_otag1_org)
     _other_buffer = g_Other_buffer;
     _other_buffer2 = g_Other_buffer2;
-    _OT1 = g_OT1;
-    _OT2 = g_OT2;
+    _OT1 = (OTTYPE *)d2_ot_pool;
+    _OT2 = (OTTYPE *)(d2_ot_pool + OTSIZE * sizeof(OTTYPE));
     _primTab1 = g_PrimTab1;
     _primTab2 = g_PrimTab2;
     _sbank_buffer = g_SBank_buffer;      // buffer proprio: som carrega junto com a tela de loading

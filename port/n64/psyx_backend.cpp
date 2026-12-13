@@ -57,7 +57,6 @@ void PsyX_SetCursorRelative(int enable) { (void)enable; }
 // --- VRAM de textura (ver d2_vram.h): metade esquerda no formato do PS1, metade direita ja no formato do RDP
 #define VRAM_W 1024
 #define VRAM_H 512
-unsigned short d2_vramL[512 * 512] __attribute__((aligned(64)));
 unsigned short d2_vramR[512 * 512] __attribute__((aligned(64)));
 unsigned short d2_vramLc[512 * 512] __attribute__((aligned(64)));
 
