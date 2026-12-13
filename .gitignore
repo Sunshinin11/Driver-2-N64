@@ -62,3 +62,34 @@ submodules/silent-hill-decomp/
 /backups_otimizacao/
 /build_a30b79d_completo_manifest.json
 /build_a30b79d_diagnostico_manifest.json
+
+# ---- Pastas de discos/dumps, partes de arquivo e assets extraidos do jogo ----
+ROM/
+rom/
+dump/
+dumps/
+assets/
+extracted/
+*.part1
+*.part2
+*.part[0-9]*
+*.chd
+*.ecm
+*.mds
+*.mdf
+*.pbp
+*.ccd
+*.sub
+*.7z
+*.rar
+*.zip
+
+# ---- Saves e estado de emulador/console ----
+*.eep
+*.sra
+*.fla
+*.mpk
+*.srm
+*.sav
+*.state
+*.st[0-9]
