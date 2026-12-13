@@ -45,22 +45,36 @@ double d2_sys_now_ms(void) { return (double)timer_ticks() * 1000.0 / (double)TIC
 #endif
 static uint32_t s_spT0;
 static int s_spDrain;
-static struct { int items, calls, slices, drains, lastVbl; uint32_t maxTicks; } s_sp;
+static struct { int items, calls, slices, drains, lastVbl; uint32_t maxTicks, maxConv, convAtMax; } s_sp;
+#if D2_LOG
+extern volatile uint32_t d2_vram_conv_ticks;   // A3: ticks gastos convertendo/escrevendo textura na VRAM sombra (psyx_backend.cpp)
+static uint32_t s_spConv0;
+#endif
 
 static void spool_note(int done)
 {
     const uint32_t dt = C0_COUNT() - s_spT0;
     s_sp.items += done;
+#if D2_LOG
+    const uint32_t conv = d2_vram_conv_ticks - s_spConv0;
+    if (conv > s_sp.maxConv) s_sp.maxConv = conv;
+    if (dt > s_sp.maxTicks) s_sp.convAtMax = conv;
+    s_spConv0 = d2_vram_conv_ticks;
+#endif
     if (dt > s_sp.maxTicks) s_sp.maxTicks = dt;
     if (vbl_count - s_sp.lastVbl < 600) return;     // uma linha a cada ~300 quadros a 30 FPS
-    debugf("[spool] itens=%d chamadas=%d fatias=%d max_ticks=%lu drenos=%d\n",
-           s_sp.items, s_sp.calls, s_sp.slices, (unsigned long)s_sp.maxTicks, s_sp.drains);
+    debugf("[spool] itens=%d chamadas=%d fatias=%d max_ticks=%lu drenos=%d conv_no_max=%lu max_conv=%lu\n",
+           s_sp.items, s_sp.calls, s_sp.slices, (unsigned long)s_sp.maxTicks, s_sp.drains, (unsigned long)s_sp.convAtMax, (unsigned long)s_sp.maxConv);
     const int v = vbl_count;
-    s_sp.items = s_sp.calls = s_sp.slices = s_sp.drains = 0; s_sp.maxTicks = 0; s_sp.lastVbl = v;
+    s_sp.items = s_sp.calls = s_sp.slices = s_sp.drains = 0; s_sp.maxTicks = s_sp.maxConv = s_sp.convAtMax = 0; s_sp.lastVbl = v;
 }
 void d2_spool_set_drain(int on) { s_spDrain = on; }
 void d2_spool_note_drain(void) { s_sp.drains++; }
-void d2_spool_slice_begin(void) { s_spT0 = C0_COUNT(); s_sp.calls++; }
+void d2_spool_slice_begin(void) { s_spT0 = C0_COUNT(); s_sp.calls++;
+#if D2_LOG
+    s_spConv0 = d2_vram_conv_ticks;
+#endif
+}
 void d2_spool_slice_end(int done) { spool_note(done); }
 int d2_spool_slice_yield(int done, int force)
 {

@@ -92,6 +92,38 @@ D2G_Cmd_DrawEnd:
     #############################################################
     .func D2G_Cmd_SetTilePal
 D2G_Cmd_SetTilePal:
+#ifdef D2_SYNC_SELETIVO
+    mfc0 t0, COP0_DMA_BUSY
+1:  bnez t0, 1b
+    mfc0 t0, COP0_DMA_BUSY
+
+    sb zero, %lo(D2G_OUTPUT_OFFSET)
+
+    andi t6, a0, 1               # A1: bit 0 = o TILE0 esta em uso por uma primitiva (a CPU sabe): precisa de SYNC_TILE
+    andi t9, a1, 0xF
+    sll t9, t9, 20
+    lw a0, %lo(RDPQ_CURRENT)
+    jal RSPQCmd_RdpAppendBuffer
+    nop
+
+    # comandos escritos direto na area de montagem da rdpq (um ponteiro, sem chamada por comando)
+    lw s0, %lo(RDPQ_CMD_PTR)
+    beqz t6, 2f
+    lui t0, 0x2800               # SYNC_TILE
+    sw t0, 0x00(s0)
+    sw zero, 0x04(s0)
+    addi s0, 8
+2:
+    lui t0, 0x3540               # SET_TILE TILE0 CI4, linha 32 bytes, TMEM 0, paleta = banco
+    ori t0, t0, 0x0800
+    sw t0, 0x00(s0)
+    sw t9, 0x04(s0)
+    addi s0, 8
+    sw s0, %lo(RDPQ_CMD_PTR)
+
+    j RDPQ_Finalize
+    nop
+    #else
     mfc0 t0, COP0_DMA_BUSY
 1:  bnez t0, 1b
     mfc0 t0, COP0_DMA_BUSY
@@ -115,6 +147,7 @@ D2G_Cmd_SetTilePal:
 
     j RDPQ_Finalize
     nop
+    #endif
     .endfunc
 
     #############################################################
@@ -134,6 +167,59 @@ D2G_Cmd_SetAlpha:
     #############################################################
     .func D2G_Cmd_LoadWin
 D2G_Cmd_LoadWin:
+#ifdef D2_SYNC_SELETIVO
+    mfc0 t0, COP0_DMA_BUSY
+1:  bnez t0, 1b
+    mfc0 t0, COP0_DMA_BUSY
+
+    sb zero, %lo(D2G_OUTPUT_OFFSET)
+
+    andi t6, a0, 7               # A1: bit 0 = SYNC_TILE, bit 1 = SYNC_LOAD, bit 2 = SYNC_PIPE (so os que a CPU marcou)
+    move t8, a1
+    move t9, a2
+    move t7, a3
+    lw a0, %lo(RDPQ_CURRENT)
+    jal RSPQCmd_RdpAppendBuffer
+    nop
+
+    lw s0, %lo(RDPQ_CMD_PTR)
+    # a3 != 0: [SYNC_PIPE] + SET_TEX_IMAGE (I8, 1024 bytes por linha, a3 = endereco fisico), so quando a imagem mudou
+    beqz t7, 3f
+    andi t0, t6, 4
+    beqz t0, 2f
+    lui t0, 0x2700               # SYNC_PIPE
+    sw t0, 0x00(s0)
+    sw zero, 0x04(s0)
+    addi s0, 8
+2:
+    lui t0, 0x3D88
+    ori t0, t0, 0x03FF
+    sw t0, 0x00(s0)
+    sw t7, 0x04(s0)
+    addi s0, 8
+3:
+    andi t0, t6, 1
+    beqz t0, 4f
+    lui t0, 0x2800               # SYNC_TILE: o TILE6 foi usado pela carga anterior
+    sw t0, 0x00(s0)
+    sw zero, 0x04(s0)
+    addi s0, 8
+4:
+    andi t0, t6, 2
+    beqz t0, 5f
+    lui t0, 0x2600               # SYNC_LOAD: uma primitiva pode estar lendo a TMEM
+    sw t0, 0x00(s0)
+    sw zero, 0x04(s0)
+    addi s0, 8
+5:
+    sw t8, 0x00(s0)              # LOAD_TILE TILE6
+    sw t9, 0x04(s0)
+    addi s0, 8
+    sw s0, %lo(RDPQ_CMD_PTR)
+
+    j RDPQ_Finalize
+    nop
+    #else
     mfc0 t0, COP0_DMA_BUSY
 1:  bnez t0, 1b
     mfc0 t0, COP0_DMA_BUSY
@@ -172,6 +258,7 @@ D2G_Cmd_LoadWin:
 
     j RDPQ_Finalize
     nop
+    #endif
     .endfunc
 
     #############################################################
@@ -182,6 +269,67 @@ D2G_Cmd_LoadWin:
     #############################################################
     .func D2G_Cmd_LoadTlut
 D2G_Cmd_LoadTlut:
+#ifdef D2_SYNC_SELETIVO
+    mfc0 t0, COP0_DMA_BUSY
+1:  bnez t0, 1b
+    mfc0 t0, COP0_DMA_BUSY
+
+    sb zero, %lo(D2G_OUTPUT_OFFSET)
+
+    andi t6, a0, 0x70            # A1: bit 4 = SYNC_TILE (TILE7), bit 5 = SYNC_LOAD, bit 6 = SYNC_PIPE
+    andi t8, a0, 0xF
+    sll t8, t8, 4
+    addiu t8, t8, 0x100          # endereco da TMEM em palavras de 64 bits: 0x800/8 + banco*16
+    move t9, a1
+    lw a0, %lo(RDPQ_CURRENT)
+    jal RSPQCmd_RdpAppendBuffer
+    nop
+
+    lw s0, %lo(RDPQ_CMD_PTR)
+    andi t0, t6, 0x40
+    beqz t0, 2f
+    lui t0, 0x2700               # SYNC_PIPE (antes de SET_TEX_IMAGE, como a rdpq exige)
+    sw t0, 0x00(s0)
+    sw zero, 0x04(s0)
+    addi s0, 8
+2:
+    andi t0, t6, 0x20
+    beqz t0, 3f
+    lui t0, 0x2600               # SYNC_LOAD: a TLUT pode estar sendo lida pelo triangulo anterior
+    sw t0, 0x00(s0)
+    sw zero, 0x04(s0)
+    addi s0, 8
+3:
+    lui t0, 0x3D10               # SET_TEX_IMAGE RGBA16, largura 16
+    ori t0, t0, 0x000F
+    sw t0, 0x00(s0)
+    sw t9, 0x04(s0)
+    addi s0, 8
+    andi t0, t6, 0x10
+    beqz t0, 4f
+    lui t0, 0x2800               # SYNC_TILE: o TILE7 foi usado pela carga de paleta anterior
+    sw t0, 0x00(s0)
+    sw zero, 0x04(s0)
+    addi s0, 8
+4:
+    lui t0, 0x3580               # SET_TILE tile 7, I4, linha 33 palavras, TMEM = t8
+    ori t0, t0, 0x4200
+    or t0, t0, t8
+    sw t0, 0x00(s0)
+    lui t0, 0x0708
+    ori t0, t0, 0x0200
+    sw t0, 0x04(s0)
+    lui t0, 0x3000               # LOAD_TLUT tile 7, indices 0..15
+    sw t0, 0x08(s0)
+    lui t0, 0x0703
+    ori t0, t0, 0xC000
+    sw t0, 0x0C(s0)
+    addi s0, 16
+    sw s0, %lo(RDPQ_CMD_PTR)
+
+    j RDPQ_Finalize
+    nop
+    #else
     mfc0 t0, COP0_DMA_BUSY
 1:  bnez t0, 1b
     mfc0 t0, COP0_DMA_BUSY
@@ -225,6 +373,7 @@ D2G_Cmd_LoadTlut:
 
     j RDPQ_Finalize
     nop
+    #endif
     .endfunc
 
     #############################################################

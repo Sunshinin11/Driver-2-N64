@@ -91,8 +91,36 @@ static void d2_vram_r_flush(int x, int y, int w, int h)
         data_cache_hit_writeback(&d2_vramR[(((y + i) & 511) << 9) + (x0 - 512)], (size_t)(x + w - x0) * 2);
 }
 
+
+#if D2_LOG
+volatile uint32_t d2_vram_conv_ticks;
+static inline uint32_t d2_c0(void) { uint32_t c; __asm__ volatile("mfc0 %0,$9" : "=r"(c)); return c; }
+// A4: uso de cada faixa da VRAM sombra (16 colunas de 64 meias-palavras x 2 metades de 256 linhas): escritas e leituras.
+// Faixa so escrita e nunca lida = copia que pode sair da RAM.
+unsigned d2_vramUseW[32], d2_vramUseR[32];
+void d2_vram_use(unsigned *a, int x, int y, int w, int h)
+{
+    if (w <= 0 || h <= 0) return;
+    for (int bx = (x & 1023) >> 6; bx <= ((x + w - 1) & 1023) >> 6 && bx < 16; bx++)
+        for (int by = (y & 511) >> 8; by <= ((y + h - 1) & 511) >> 8 && by < 2; by++) a[by * 16 + bx]++;
+}
+struct D2ConvT { uint32_t t; D2ConvT() : t(d2_c0()) {} ~D2ConvT() { d2_vram_conv_ticks += d2_c0() - t; } };
+#define D2_CONV_T D2ConvT d2ct_
+#ifdef D2_TEX_STATS
+#define D2_VUSE_W(x, y, w, h) d2_vram_use(d2_vramUseW, (x), (y), (w), (h))
+#define D2_VUSE_R(x, y, w, h) d2_vram_use(d2_vramUseR, (x), (y), (w), (h))
+#else
+#define D2_VUSE_W(x, y, w, h) ((void)0)
+#define D2_VUSE_R(x, y, w, h) ((void)0)
+#endif
+#else
+#define D2_CONV_T
+#define D2_VUSE_W(x, y, w, h) ((void)0)
+#define D2_VUSE_R(x, y, w, h) ((void)0)
+#endif
 void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)
 {
+    D2_VUSE_W(x, y, w, h);
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
     if (x + w > VRAM_W) w = VRAM_W - x;
@@ -107,6 +135,9 @@ void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g, 
 }
 void GR_CopyVRAM(unsigned short *src, int x, int y, int w, int h, int dst_x, int dst_y)
 {
+    D2_CONV_T;
+    D2_VUSE_W(dst_x, dst_y, w, h);
+    if (!src) D2_VUSE_R(x, y, w, h);
     const int stride = w;
     const bool ext = src != 0;
     // recorta o destino em VRAM; ajusta a origem junto
@@ -136,6 +167,8 @@ void GR_CopyVRAM(unsigned short *src, int x, int y, int w, int h, int dst_x, int
 // Retorna 0 so se o retangulo sai da VRAM.
 int GR_LoadColor(const unsigned short *src, int dst_x, int dst_y, int w, int h)
 {
+    D2_CONV_T;
+    D2_VUSE_W(dst_x, dst_y, w, h);
     if (dst_x < 0 || dst_y < 0 || dst_x + w > VRAM_W || dst_y + h > VRAM_H) return 0;
     d2_vram_touch(dst_x, dst_y, w, h);
     for (int i = 0; i < h; i++, src += w)
@@ -152,6 +185,7 @@ int GR_LoadColor(const unsigned short *src, int dst_x, int dst_y, int w, int h)
 }
 void GR_ReadVRAM(unsigned short *dst, int x, int y, int dst_w, int dst_h)
 {
+    D2_VUSE_R(x, y, dst_w, dst_h);
     if (x < 0 || y < 0 || x >= VRAM_W || y >= VRAM_H) return;
     int w = dst_w; if (x + w > VRAM_W) w = VRAM_W - x;
     for (int i = 0; i < dst_h && y + i < VRAM_H; i++, dst += dst_w)
