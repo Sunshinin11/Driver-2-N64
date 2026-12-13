@@ -49,6 +49,7 @@ O código original em C/C++ executa diretamente no processador MIPS VR4300 do N6
 
 ### Atualizações Recentes (dezembro de 2026)
 - **Fundo do menu corrigido no console real**: o fundo dos menus aparecia quebrado no N64 (faltava um pedaço, que surgia embaixo), mas normal no Ares. O microcódigo `rsp_d2gpu.S` agora emite os `SYNC_TILE`/`SYNC_PIPE` que o RDP exige nos comandos crus de paleta e de janela de textura, como a rdpq faz; validador da rdpq limpo no menu.
+- **Logos, menus e telas de carregamento sem blocos trocados no console real**: um pedaço da imagem saía com o conteúdo de outro bloco (o "D" do título no topo da tela de "Carregando", um retângulo preto no texto legal), só no N64 real. Fora do jogo, a CPU agora espera o RDP terminar antes de cada carga de textura ou paleta; a imagem no Ares é idêntica e o jogo não muda (−0,2%, ruído). Confirmado no console.
 - **Menos trocas de overlay do RSP**: carga de paleta (LoadTlut) e imagem da janela de textura passaram para o overlay d2gpu; trocas de microcódigo caíram de 507 para 110 por quadro.
 - **Otimização de CPU (Etapa 1)**: `-ftrivial-auto-var-init=uninitialized` nos arquivos quentes (−1,5% de tempo na rota de teste); `-O3` foi testado e descartado (+4,1%).
 - **RAM recuperada**: bitmap da tabela de ordenação (OT) só sobre o pool dos dois OTs (128 KB → 1 KB) e metade esquerda da VRAM numa cópia só (−512 KB); cache de LEVPACK com 4 blocos por padrão (−2,0%, p95 −4%). Imagem idêntica (mesmo hash de quadro).
@@ -277,6 +278,7 @@ The game's original C/C++ logic runs natively on the N64's MIPS VR4300 processor
 
 ### Recent Updates (December 2026)
 - **Menu background fixed on real hardware**: menu backgrounds were broken on the N64 (a piece was missing and showed up at the bottom) while looking fine in Ares. The `rsp_d2gpu.S` microcode now emits the `SYNC_TILE`/`SYNC_PIPE` the RDP requires around raw palette and texture-window commands, as rdpq does; the rdpq validator is clean in the menu.
+- **Logos, menus and loading screens without swapped blocks on real hardware**: a piece of the image showed another block's content (the title's "D" at the top of the loading screen, a black rectangle over the legal text), only on a real N64. Outside gameplay the CPU now waits for the RDP to finish before each texture or palette load; the image in Ares is identical and gameplay is unchanged (−0.2%, noise). Confirmed on real hardware.
 - **Fewer RSP overlay switches**: palette loads (LoadTlut) and the texture-window image moved into the d2gpu overlay; microcode switches dropped from 507 to 110 per frame.
 - **CPU optimization (Stage 1)**: `-ftrivial-auto-var-init=uninitialized` on hot files (−1.5% time on the test route); `-O3` was tested and rejected (+4.1%).
 - **RAM recovered**: ordering-table (OT) bitmap now covers only the pool of the two OTs (128 KB → 1 KB) and the left half of VRAM is kept in a single copy (−512 KB); LEVPACK cache uses 4 blocks by default (−2.0%, p95 −4%). Identical image (same frame hash).
