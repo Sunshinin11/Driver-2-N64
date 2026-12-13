@@ -107,12 +107,20 @@ static unsigned int s_directFt4Total = 0;
 static unsigned int s_ovlSwitches = 0;
 static uint32_t s_lastOvlSent = 0xFFFFFFFF;
 
-static inline void track_ovl_switch(uint32_t ovl) {
+#if D2_LOG
+static unsigned short s_ovlSite[4096];   // medicao: trocas de overlay por linha do fonte que provocou a troca
+#endif
+static inline void track_ovl_switch_l(uint32_t ovl, int line) {
     if (ovl != s_lastOvlSent) {
         s_ovlSwitches++;
         s_lastOvlSent = ovl;
+#if D2_LOG
+        if (line < 4096 && s_ovlSite[line] < 65535) s_ovlSite[line]++;
+#endif
     }
+    (void)line;
 }
+#define track_ovl_switch(o) track_ovl_switch_l((o), __LINE__)
 #include <rsp.h>
 #include <rspq.h>
 DEFINE_RSP_UCODE(rsp_d2gpu);
@@ -140,6 +148,7 @@ enum {
     D2G_CMD_LOAD_WIN       = 9,
     D2G_CMD_SET_ALPHA      = 10,
     D2G_CMD_GROUND_QUAD    = 11,
+    D2G_CMD_LOAD_TLUT      = 12,
 };
 
 static void rdp_init_once(void)
@@ -729,10 +738,16 @@ static void upload_pal_bank_slow(int pkey, int clut)
     if (b) s_cBankHitX++;
     else
     {
-        track_ovl_switch(0);
         b = 1;
         for (int i = 2; i < 16; i++) if (s_bank[i].lru < s_bank[b].lru) b = i;
-        rdpq_tex_upload_tlut(e->pal, b * 16, 16); s_cTlut++; s_winBase = -1;
+        if (s_d2gpuOvl)
+        {   // carga da paleta pelo proprio overlay (SYNC_LOAD/SYNC_TILE inclusos): evita ida e volta ao overlay da rdpq
+            __rdpq_autosync_use(AUTOSYNC_TMEM(0) | AUTOSYNC_TILE(7));
+            track_ovl_switch(s_d2gpuOvl);
+            rspq_write(s_d2gpuOvl, D2G_CMD_LOAD_TLUT, (uint32_t)b, PhysicalAddr(e->pal));
+        }
+        else { track_ovl_switch(0); rdpq_tex_upload_tlut(e->pal, b * 16, 16); }
+        s_cTlut++; s_winBase = -1;
         e->use = ++s_useCounter;
         s_bank[b].clut = pkey; s_bank[b].gen = e->gen;
         s_tmemDirty = true;
@@ -833,8 +848,10 @@ static bool upload_win(int px, int py, int clut, int u0, int v0, int w, int h)
     // o RDP limita coordenadas de carga a < 1024: a imagem comeca no byte 0 ou 512 da linha (troca so quando muda)
     int bx = ((px & 511) * 4 + wu0) >> 1; const int by = py + wv0;
     const int base = bx >= 512 ? 512 : 0;
-    { const int bkey = base + (px < 512 ? 1024 : 0);
-    if (bkey != s_winBase) { track_ovl_switch(0); rdpq_set_texture_image_raw(0, PhysicalAddr((const char *)(px < 512 ? d2_vramLc : d2_vramR) + base), FMT_I8, SH_W * 2, 512); s_winBase = bkey; } }
+    const int bkey = base + (px < 512 ? 1024 : 0);
+    const uint32_t imgAddr = PhysicalAddr((const char *)(px < 512 ? d2_vramLc : d2_vramR) + base);
+    if (!s_d2gpuOvl && bkey != s_winBase) { track_ovl_switch(0); rdpq_set_texture_image_raw(0, imgAddr, FMT_I8, SH_W * 2, 512); }
+    s_winBase = bkey;
     bx -= base;
     if (s_d2gpuOvl)
     {
@@ -845,7 +862,7 @@ static bool upload_win(int px, int py, int clut, int u0, int v0, int w, int h)
         track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_LOAD_WIN, 0,
             (0x34u << 24) | (((uint32_t)(bx * 4) & 0xFFF) << 12) | ((uint32_t)(by * 4) & 0xFFF),
-            (6u << 24) | (((uint32_t)((bx + 32) * 4 - 4) & 0xFFF) << 12) | ((uint32_t)((by + 64) * 4 - 4) & 0xFFF));
+            (6u << 24) | (((uint32_t)((bx + 32) * 4 - 4) & 0xFFF) << 12) | ((uint32_t)((by + 64) * 4 - 4) & 0xFFF), imgAddr);
     }
     else
     {
@@ -1252,6 +1269,13 @@ void PsyX_EndScene(void)
         s_ft4Rsp = s_ft4Cpu = s_ft4Total = s_ft3Total = s_directFt4Total = s_ft4Ci4Eligible = 0;
         s_ft4RejDim = s_ft4RejFmt = s_ft4RejClip = s_ft4RejScale = s_ft4RejUp = 0;
         s_ovlSwitches = 0;
+#if D2_LOG
+        {   // as 8 linhas que mais trocaram de overlay nestes 30 quadros
+            char b[256]; int o = snprintf(b, sizeof b, "[ovl_site]");
+            for (int k = 0; k < 8; k++) { int best = -1; for (int i = 0; i < 4096; i++) if (s_ovlSite[i] && (best < 0 || s_ovlSite[i] > s_ovlSite[best])) best = i; if (best < 0) break; o += snprintf(b + o, sizeof b - o, " L%d=%u", best, s_ovlSite[best]); s_ovlSite[best] = 0; }
+            memset(s_ovlSite, 0, sizeof s_ovlSite); debugf("%s\n", b);
+        }
+#endif
     }
     if (s_d2gpuOvl) {
         track_ovl_switch(s_d2gpuOvl);

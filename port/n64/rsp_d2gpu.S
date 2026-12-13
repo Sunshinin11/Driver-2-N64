@@ -12,9 +12,10 @@
         RSPQ_DefineCommand D2G_Cmd_DrawEnd,      4   # 6
         RSPQ_DefineCommand D2G_Cmd_SetTilePal,   8   # 7
         RSPQ_DefineCommand D2G_Cmd_PolyGT3,      32  # 8
-        RSPQ_DefineCommand D2G_Cmd_LoadWin,      12  # 9
+        RSPQ_DefineCommand D2G_Cmd_LoadWin,      16  # 9
         RSPQ_DefineCommand D2G_Cmd_SetAlpha,     8   # 10
         RSPQ_DefineCommand D2G_Cmd_GroundQuad,   52  # 11
+        RSPQ_DefineCommand D2G_Cmd_LoadTlut,     8   # 12
     RSPQ_EndOverlayHeader
 
     RSPQ_BeginSavedState
@@ -127,7 +128,7 @@ D2G_Cmd_SetAlpha:
     .endfunc
 
     #############################################################
-    # D2G_Cmd_LoadWin (Command 9, size 12)
+    # D2G_Cmd_LoadWin (Command 9, size 16)
     # SYNC_TILE + SYNC_LOAD + LOAD_TILE sem trocar de overlay (a troca custava mais que a carga).
     # a1: palavra 0 do LOAD_TILE   a2: palavra 1 do LOAD_TILE
     #############################################################
@@ -141,19 +142,73 @@ D2G_Cmd_LoadWin:
 
     move t8, a1
     move t9, a2
+    move t7, a3
     lw a0, %lo(RDPQ_CURRENT)
     jal RSPQCmd_RdpAppendBuffer
     nop
 
-    # SYNC_TILE + SYNC_LOAD + LOAD_TILE: o LOAD_TILE reescreve o descritor do TILE6 usado pela carga anterior
-    lui a0, 0x2800
-    li a1, 0
-    lui a2, 0x2600
+    # SET_TEX_IMAGE (I8, 1024 bytes por linha; a3 = endereco fisico) + SYNC_TILE + SYNC_LOAD + LOAD_TILE.
+    # A imagem vai sempre junto: a carga de paleta (LoadTlut) troca a imagem de textura sem passar pela rdpq.
+    lui a0, 0x3D88
+    ori a0, a0, 0x03FF
+    move a1, t7
+    lui a2, 0x2800
     li a3, 0
     jal RDPQ_Write16
     nop
-    move a0, t8
-    move a1, t9
+    lui a0, 0x2600
+    li a1, 0
+    move a2, t8
+    move a3, t9
+    jal RDPQ_Write16
+    nop
+
+    j RDPQ_Finalize
+    nop
+    .endfunc
+
+    #############################################################
+    # D2G_Cmd_LoadTlut (Command 12, size 8)
+    # Carga de 16 cores de paleta num banco da TMEM sem trocar para o overlay da rdpq.
+    # a0 (bits 0..3): banco   a1: endereco fisico das 16 cores (RGBA16, alinhado a 8)
+    # SYNC_LOAD + SET_TEX_IMAGE + SYNC_TILE + SET_TILE(7) + LOAD_TLUT(7, 0..15) + SYNC_TILE
+    #############################################################
+    .func D2G_Cmd_LoadTlut
+D2G_Cmd_LoadTlut:
+    mfc0 t0, COP0_DMA_BUSY
+1:  bnez t0, 1b
+    mfc0 t0, COP0_DMA_BUSY
+
+    sb zero, %lo(D2G_OUTPUT_OFFSET)
+
+    andi t8, a0, 0xF
+    sll t8, t8, 4
+    addiu t8, t8, 0x100          # endereco da TMEM em palavras de 64 bits: 0x800/8 + banco*16
+    move t9, a1
+    lw a0, %lo(RDPQ_CURRENT)
+    jal RSPQCmd_RdpAppendBuffer
+    nop
+
+    lui a0, 0x2600               # SYNC_LOAD: a TLUT pode estar sendo lida pelo triangulo anterior
+    li a1, 0
+    lui a2, 0x3D10               # SET_TEX_IMAGE RGBA16, largura 16
+    ori a2, a2, 0x000F
+    move a3, t9
+    jal RDPQ_Write16
+    nop
+    lui a0, 0x2800               # SYNC_TILE: o TILE7 foi usado pela carga de paleta anterior
+    li a1, 0
+    lui a2, 0x3580               # SET_TILE tile 7, I4, linha 33 palavras, TMEM = t8
+    ori a2, a2, 0x4200
+    or a2, a2, t8
+    lui a3, 0x0708
+    ori a3, a3, 0x0200
+    jal RDPQ_Write16
+    nop
+    lui a0, 0x3000               # LOAD_TLUT tile 7, indices 0..15
+    li a1, 0
+    lui a1, 0x0703
+    ori a1, a1, 0xC000
     jal RDPQ_Write8
     nop
 
