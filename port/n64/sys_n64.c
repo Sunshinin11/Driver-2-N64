@@ -1,3 +1,4 @@
+#include "d2_phase.h"
 // Ponte "pura libdragon" (sem cabecalhos do PS1, para nao haver conflito de nomes): tempo, vblank e controle.
 #include <libdragon.h>
 #include <stdint.h>
@@ -28,7 +29,7 @@ void d2_sys_pump_vbl_cb(void)
     if (pending > 8) { last_cb_vbl = cur - 1; pending = 1; }
     while (pending-- > 0) {
         last_cb_vbl++;
-        vbl_cb();
+        d2_ph_push(D2PH_VBLCB); vbl_cb(); d2_ph_pop();
     }
 }
 double d2_sys_now_ms(void) { return (double)timer_ticks() * 1000.0 / (double)TICKS_PER_SECOND; }

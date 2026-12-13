@@ -359,6 +359,9 @@ static void d2_spu_shape(D2SpuVoice *v, int ch)
 int PsyX_SPUAL_InitSound()
 {
     if (s_spuInited) return 1;
+#ifdef D2_DIAG_NO_AUDIO
+    return 1;   // diagnostico: sem mixer/AI (nenhum trabalho de audio na CPU ou no RSP); a logica de som do jogo continua chamando
+#endif
     audio_init(32000, 4); mixer_init(D2_SPU_VOICES + 1); wav64_init_compression(2);
     for (int i = 0; i < D2_SPU_VOICES; i++)
     {

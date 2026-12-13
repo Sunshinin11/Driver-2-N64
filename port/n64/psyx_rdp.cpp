@@ -18,6 +18,7 @@ extern "C" {
 #include "d2_vram.h"
 #include "d2_ground.h"
 #include "d2_ticks.h"
+#include "d2_phase.h"
 extern "C" void d2_lpk_report(void);
 extern "C" { unsigned int d2_tk_cars, d2_tk_blds, d2_tk_tiles; }
 // memset rapido (o da libc roda ~1 ciclo/byte): preenche com palavras de 64 bits; usado via --wrap=memset (Makefile.d2).
@@ -145,6 +146,9 @@ static void rdp_init_once(void)
     rdpq_init();
     d2_t3d_init();
     s_d2gpuOvl = rspq_overlay_register(&rsp_d2gpu);
+#ifdef D2_RDPQ_VALIDATE
+    rdpq_debug_start();   // diagnostico: o validador da rdpq acusa SYNC_TILE/SYNC_LOAD/SYNC_PIPE faltando (o Ares nao reproduz esses conflitos)
+#endif
     debugf("[rsp_ovl] registered rsp_d2gpu ucode ovl_id=0x%08lx\n", (unsigned long)s_d2gpuOvl);
 }
 
@@ -239,11 +243,14 @@ static unsigned int s_dbgHit, s_dbgMiss, s_dbgTex, s_dbgTexStep; static int s_db
 static unsigned short s_palRing[PAL_RING][256] __attribute__((aligned(16)));
 static unsigned int s_palUse[PAL_RING];
 static int s_palIdx;
+#if D2_LOG
+unsigned int d2_ph_acc[D2PH_N]; int d2_ph_stack[8], d2_ph_sp; unsigned int d2_ph_t;
+#endif
 static unsigned int s_useCounter, s_doneCounter;     // carimbos de uso x ultimo ponto em que o RDP comprovadamente terminou
 static unsigned int s_endStamp[2];
 static unsigned int s_waitN[8], s_waitC[8];
 static inline unsigned int d2_cp0_count(void) { unsigned int c; __asm__ volatile("mfc0 %0,$9" : "=r"(c)); return c; }
-static void rdp_wait_idle_s(int site) { const unsigned int t0 = d2_cp0_count(); rspq_wait(); s_waitC[site] += d2_cp0_count() - t0; s_waitN[site]++; s_doneCounter = s_useCounter; }
+static void rdp_wait_idle_s(int site) { d2_ph_push(D2PH_WAIT_RDP); const unsigned int t0 = d2_cp0_count(); rspq_wait(); d2_ph_pop(); s_waitC[site] += d2_cp0_count() - t0; s_waitN[site]++; s_doneCounter = s_useCounter; }
 #define rdp_wait_idle() rdp_wait_idle_s(0)
 static int s_palClut = -1, s_palFmt = -1;
 static unsigned int s_palVer;
@@ -1132,14 +1139,49 @@ extern "C" void d2_display_set(int hires)
 #endif
 }
 
+#if D2_LOG
+// [fase]: por quadro (EndScene a EndScene), ticks exclusivos de cada fase; a cada 300 quadros mediana/p95/media
+static unsigned int s_phFrame[D2PH_N + 1][300];
+static int s_phN;
+static void d2_ph_sort(unsigned int *a, int n) { for (int i = 1; i < n; i++) { unsigned int v = a[i]; int j = i - 1; while (j >= 0 && a[j] > v) { a[j + 1] = a[j]; j--; } a[j + 1] = v; } }
+static void d2_phase_frame(void)
+{
+    static unsigned int last[D2PH_N]; static int started;
+    const unsigned int t = d2_ph_now();
+    d2_ph_acc[d2_ph_stack[d2_ph_sp]] += t - d2_ph_t; d2_ph_t = t;
+    if (!started) { started = 1; memcpy(last, d2_ph_acc, sizeof last); return; }
+    unsigned int tot = 0;
+    for (int i = 0; i < D2PH_N; i++) { const unsigned int d = d2_ph_acc[i] - last[i]; last[i] = d2_ph_acc[i]; s_phFrame[i][s_phN] = d; tot += d; }
+    s_phFrame[D2PH_N][s_phN] = tot;
+    if (++s_phN < 300) return;
+    extern int CameraCnt;
+    static const char *nm[D2PH_N + 1] = { "outros", "logica", "dispatch", "wait_rdp", "pace", "vblcb", "audio", "total" };
+    char buf[512]; int o = snprintf(buf, sizeof buf, "[fase] cc=%d n=300", CameraCnt);
+    for (int i = 0; i <= D2PH_N; i++)
+    {
+        unsigned long long sum = 0; for (int k = 0; k < 300; k++) sum += s_phFrame[i][k];
+        d2_ph_sort(s_phFrame[i], 300);
+        o += snprintf(buf + o, sizeof buf - o, " %s=%u/%u/%u", nm[i], s_phFrame[i][150], s_phFrame[i][285], (unsigned)(sum / 300));
+    }
+    debugf("%s (mediana/p95/media ticks)\n", buf);
+    s_phN = 0;
+}
+#endif
 char PsyX_BeginScene(void)
 {
     if (s_scene) return 0;
-    d2_audio_pump();
+    d2_ph_push(D2PH_AUDIO); d2_audio_pump(); d2_ph_pop();
     rdp_init_once();
     // menus do PS1 em alta resolucao (640x512) ganham a tela de 512x480; o resto volta para 320x240
     d2_display_set(activeDispEnv.disp.w >= 512 && activeDispEnv.disp.h >= 480);
-    s_fb = display_get();
+    d2_ph_push(D2PH_WAIT_RDP); s_fb = display_get(); d2_ph_pop();
+#ifdef D2_RDPQ_VALIDATE
+    {   // diagnostico do menu: despeja a lista de comandos do RDP de um quadro inteiro do frontend (640x512)
+        static int feFrames, logging;
+        if (logging) { rdpq_debug_log(false); logging = 0; debugf("[rdplog] fim\n"); }
+        if (activeDispEnv.disp.w == 640 && activeDispEnv.disp.h == 512) { if (++feFrames == 120) { debugf("[rdplog] inicio\n"); rdpq_debug_log(true); logging = 1; } }
+    }
+#endif
     if (s_endStamp[d2_rdp_frames & 1] > s_doneCounter) s_doneCounter = s_endStamp[d2_rdp_frames & 1];   // o quadro de 2 EndScene atras ja foi exibido => RDP terminou
     rdpq_attach(s_fb, NULL);
     rdpq_set_scissor(0, 0, SCREEN_W, SCREEN_H);
@@ -1261,14 +1303,17 @@ void PsyX_EndScene(void)
             else if (d <= paceN - 1 && paceN > 2) { if (++calm >= 45) { paceN--; calm = 0; } }
             else calm = 0;
 #endif
-            if (d < paceN) d2_sys_wait_vbl_until(lastShow + paceN);
+            if (d < paceN) { d2_ph_push(D2PH_PACE); d2_sys_wait_vbl_until(lastShow + paceN); d2_ph_pop(); }
             now = d2_sys_vbl_count();
         }
         lastShow = now;
     }
 #endif
     rdpq_detach_show();
-    d2_audio_pump();
+    d2_ph_push(D2PH_AUDIO); d2_audio_pump(); d2_ph_pop();
+#if D2_LOG
+    d2_phase_frame();
+#endif
     {   // medicao alinhada ao jogo: janelas de 32 passos de CameraCnt (media, p95, pior quadro, atrasos e posicao)
         extern int CameraCnt;
         extern VECTOR camera_position;
@@ -2387,7 +2432,12 @@ static inline void d2_ot_node(P_TAG *base)
 }
 
 extern "C" void d2_audio_mix(void);
+static void d2_native_draw_ot_inner(u_long *ot);
 extern "C" void d2_native_draw_ot(u_long *ot)
+{
+    d2_ph_push(D2PH_DISPATCH); d2_native_draw_ot_inner(ot); d2_ph_pop();
+}
+static void d2_native_draw_ot_inner(u_long *ot)
 {
     if (!ot) return;
     bool t3d_drawn = false;
@@ -2411,7 +2461,7 @@ extern "C" void d2_native_draw_ot(u_long *ot)
             while (m) {
                 const int bt = d2_hibit(m); m &= ~(1u << bt);
                 const int sl = (int)(((unsigned)w << 5) + bt - lo);
-                if ((sl >> 6) != lastBlk) { lastBlk = sl >> 6; d2_audio_mix(); }   // o quadro leva ~90 ms: sem isso o buffer de audio esvazia no meio do desenho
+                if ((sl >> 6) != lastBlk) { lastBlk = sl >> 6; d2_ph_push(D2PH_AUDIO); d2_audio_mix(); d2_ph_pop(); }   // o quadro leva ~90 ms: sem isso o buffer de audio esvazia no meio do desenho
                 {
                     const int bucket = 0x107F - (top - sl);
                     if (t3d_ordered) {
@@ -2683,3 +2733,7 @@ int d2_direct_poly(P_TAG *tag)
 }
 
 } // extern "C"
+
+// ganchos da logica para o motor (main.c): sem D2_LOG nao fazem nada
+void d2_ph_push_logic(void) { d2_ph_push(D2PH_LOGICA); }
+void d2_ph_pop_logic(void) { d2_ph_pop(); }

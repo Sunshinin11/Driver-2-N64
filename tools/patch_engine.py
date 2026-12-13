@@ -1608,6 +1608,14 @@ P('Game/C/main.c',
   "void State_GameInit(void* param)\n{\n\tSTREAM_SOURCE* plStart;\n\tint i, musicType;\n\tchar padid;\n",
   "extern \"C\" void d2_display_set(int hires);\nvoid State_GameInit(void* param)\n{\n\tSTREAM_SOURCE* plStart;\n\tint i, musicType;\n\tchar padid;\n\n\td2_display_set(0);\n")
 
+# medicao (D2_LOG): tempo exclusivo da logica (laco do StepGame) para a linha [fase]
+P('Game/C/main.c',
+  "\t\twhile (--cnt >= 0)\n\t\t{\n\t\t\tif (cnt != 0)\n\t\t\t\tInitCamera(&MainPlayer);\n\t\t\tStepGame();",
+  "\t\t{ extern void d2_ph_push_logic(void); d2_ph_push_logic(); }\n\t\twhile (--cnt >= 0)\n\t\t{\n\t\t\tif (cnt != 0)\n\t\t\t\tInitCamera(&MainPlayer);\n\t\t\tStepGame();")
+P('Game/C/main.c',
+  "\t\t{ static int logN = 0; if ((++logN % 120) == 0) fprintf(stderr, \"[passos]",
+  "\t\t{ extern void d2_ph_pop_logic(void); d2_ph_pop_logic(); }\n\t\t{ static int logN = 0; if ((++logN % 120) == 0) fprintf(stderr, \"[passos]")
+
 def main():
     ok = skipped = missing = 0
     cache = {}
