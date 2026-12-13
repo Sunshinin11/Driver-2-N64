@@ -76,7 +76,7 @@ FLAGS_FILE = $(BUILD_DIR)/.d2_flags
 .PHONY: FORCE
 $(FLAGS_FILE): FORCE
 	@mkdir -p $(BUILD_DIR)
-	@printf '%s\n%s\n' '$(D2_OPT)' '$(D2_EXTRA)' > $@.tmp
+	@printf '%s\n%s\n%s\n' '$(D2_OPT)' '$(D2_EXTRA)' '$(HOT_INIT) $(HOT_PORT_OPT) $(O2_FLAGS)' > $@.tmp
 	@if ! cmp -s $@.tmp $@; then mv $@.tmp $@; else rm $@.tmp; fi
 $(OBJS): $(FLAGS_FILE)
 D2_DEFS = -DUSE_PGXP=0 -DNTSC_VERSION -DD2_N64=1 -DBUILD_CONFIGURATION_STRING=\"n64\" $(D2_OPT) $(D2_EXTRA)
@@ -87,9 +87,15 @@ OVERSCAN_X ?= 36
 OVERSCAN_Y ?= 28
 $(OBJ_DIR)/port/n64/main_n64.o: N64_CFLAGS += -DN64_OVERSCAN_X=$(OVERSCAN_X) -DN64_OVERSCAN_Y=$(OVERSCAN_Y)
 
+# 1a: flags dos arquivos quentes. A libdragon liga -ftrivial-auto-var-init=pattern em tudo (cada vetor local e preenchido
+# com padrao a cada chamada: aparecia como __wrap_memset no perfil). HOT_INIT desliga isso so nos arquivos quentes.
+HOT_INIT ?= -ftrivial-auto-var-init=uninitialized
+HOT_PORT_OPT ?=
+HOT_PORT_OBJS := $(OBJ_DIR)/port/n64/psyx_rdp.o $(OBJ_DIR)/port/n64/d2_vtxcache.o $(OBJ_DIR)/port/n64/xf_native.o
+$(HOT_PORT_OBJS): HOT_CXX = $(HOT_INIT) $(HOT_PORT_OPT)
 # otimizacao -O2 so para alguns arquivos (O2_LIST = nomes base separados por espaco, ex.: "draw mdraw")
 O2_LIST ?= draw mdraw map cell tile models sky shadow overlay
-O2_FLAGS ?= -O2 -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks
+O2_FLAGS ?= -O2 -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks $(HOT_INIT)
 O2_OBJS := $(foreach n,$(O2_LIST),$(filter %/$(n).o,$(GAME_OBJS)))
 $(O2_OBJS): GAME_OPT := $(O2_FLAGS)
 # jogo: .c compilado como C++
@@ -116,7 +122,7 @@ $(OBJ_DIR)/port/n64/%.o: port/n64/%.c
 $(OBJ_DIR)/port/n64/%.o: port/n64/%.cpp
 	@mkdir -p $(dir $@)
 	@echo "    [CXX] $<"
-	$(N64_CXX) $(N64_CXXFLAGS) $(D2_EXTRA) -std=gnu++14 -fpermissive -w -fno-exceptions -fno-rtti $(D2_DEFS) $(D2_INC) -I$(SRC)/PsyCross/src -include port/compat/d2_n64_compat.h -include stdarg.h -MMD -MP -c $< -o $@
+	$(N64_CXX) $(N64_CXXFLAGS) $(D2_EXTRA) $(HOT_CXX) -std=gnu++14 -fpermissive -w -fno-exceptions -fno-rtti $(D2_DEFS) $(D2_INC) -I$(SRC)/PsyCross/src -include port/compat/d2_n64_compat.h -include stdarg.h -MMD -MP -c $< -o $@
 
 # DragonFS: arquivos do jogo extraidos do seu CD1 (nao entram no git). CITIES = cidades na ROM (CHICAGO,HAVANA,RIO,VEGAS).
 CD1     ?= $(or $(wildcard data/Driver2CD1.bin),$(wildcard data/install/Driver2CD1.bin),../ReDriver 2/data/install/Driver2CD1.bin)
