@@ -79,7 +79,13 @@ void d2_spool_slice_end(int done) { spool_note(done); }
 int d2_spool_slice_yield(int done, int force)
 {
     if (!D2_SPOOL_SLICE || done == 0 || force || s_spDrain) return 0;
+#if defined(D2_STATE_HASH) || defined(D2_SPOOL_DET)
+    // (verificacao e medicao A/B: a fatia por tempo de CPU faz um build mais rapido carregar mais por quadro, e o cenario e os carros
+    //  aparecem em outros quadros; aqui ela e por numero de itens, igual em qualquer build, para dois builds serem comparaveis)
+    if (done < 6) return 0;
+#else
     if (C0_COUNT() - s_spT0 < D2_SPOOL_BUDGET_TICKS) return 0;
+#endif
     s_sp.slices++;
     spool_note(done);
     return 1;
@@ -406,3 +412,47 @@ void d2_heap_report(const char *tag, int missao, int idx)
     debugf("[troca] %s missao=%d idx=%d usado=%d arena=%d livre_arena=%d blocos_livres=%d maior_bloco=%d\n", tag, missao, idx, (int)mi.uordblks, (int)mi.arena, (int)mi.fordblks, (int)mi.ordblks, lo);
 }
 #endif
+
+#ifdef D2_STATE_HASH
+// Verificacao das otimizacoes (so nas ROMs de medicao): o hash do estado do jogo a cada passo de logica. As faixas sao
+// as variaveis estaticas de Game/C, menos o que anda pelo relogio e nao pela logica (tools/state_ranges.py le o .map e
+// grava rom:/statehash.bin); palavras com cara de endereco de RAM ficam de fora, porque mudam legitimamente quando os
+// dados trocam de lugar. Com -DD2_STATE_OBJS, tambem um hash por arquivo do jogo a cada passo, para achar o que divergiu.
+#include <stdio.h>
+void d2_state_hash(void)
+{
+    extern int CameraCnt;
+    static unsigned (*ranges)[3]; static int nranges = -1, last = -1;
+    if (nranges < 0) {
+        nranges = 0;
+        FILE *f = fopen("rom:/statehash.bin", "rb");
+        if (f) { fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+                 ranges = malloc(n); nranges = (int)(fread(ranges, 1, n, f) / 12); fclose(f); }
+        debugf("[STATE] faixas=%d\n", nranges);
+    }
+    if (CameraCnt == last) return;
+    last = CameraCnt;
+    unsigned h = 2166136261u, ho = 2166136261u;
+    for (int r = 0; r < nranges; r++) {
+        const unsigned *w = (const unsigned *)(uintptr_t)(ranges[r][0] & ~3u);
+        for (unsigned i = 0, n = (ranges[r][1] + 3) / 4; i < n; i++) {
+            unsigned v = w[i];
+            if (v - 0x80000000u < 0x800000u) v = 0;
+            h = (h ^ v) * 16777619u;
+            ho = (ho ^ v) * 16777619u;
+        }
+#ifdef D2_STATE_SYMS_TO
+        if (CameraCnt >= D2_STATE_SYMS_FROM && CameraCnt <= D2_STATE_SYMS_TO) {
+            unsigned hs = 2166136261u;
+            for (unsigned i = 0, n = (ranges[r][1] + 3) / 4; i < n; i++) { unsigned v = w[i]; if (v - 0x80000000u < 0x800000u) v = 0; hs = (hs ^ v) * 16777619u; }
+            debugf("[SYM] %d %d %08x\n", CameraCnt, r, hs);
+        }
+#endif
+#ifdef D2_STATE_OBJS
+        if (r + 1 == nranges || ranges[r + 1][2] != ranges[r][2]) { debugf("[OBJ] %d %u %08x\n", CameraCnt, ranges[r][2], ho); ho = 2166136261u; }
+#endif
+    }
+    debugf("[STATE] cc=%d h=%08x\n", CameraCnt, h);
+}
+#endif
+

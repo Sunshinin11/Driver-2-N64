@@ -3014,4 +3014,9 @@ int d2_direct_poly(P_TAG *tag)
 
 // ganchos da logica para o motor (main.c): sem D2_LOG nao fazem nada
 void d2_ph_push_logic(void) { d2_ph_push(D2PH_LOGICA); }
+#ifdef D2_STATE_HASH
+extern "C" void d2_state_hash(void);
+void d2_ph_pop_logic(void) { d2_ph_pop(); d2_state_hash(); }
+#else
 void d2_ph_pop_logic(void) { d2_ph_pop(); }
+#endif

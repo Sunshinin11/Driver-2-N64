@@ -141,7 +141,8 @@ CD2 ?= $(wildcard data/Driver2CD2.bin)
 MEDIA_ARGS = $(if $(filter 1,$(XA64)),--xa-out "$(FS_STAGE)") \
              $(if $(strip $(FMV_IDS)),--fmv-out "$(FS_STAGE)" --fmv-ids "$(FMV_IDS)") \
              $(if $(strip $(CD2)),--cd2 "$(CD2)")
-$(BUILD_DIR)/d2_n64.dfs: stage-data
+# (com -DD2_STATE_HASH as faixas do estado do jogo vem do .map: o ELF antes do sistema de arquivos)
+$(BUILD_DIR)/d2_n64.dfs: stage-data $(if $(findstring D2_STATE_HASH,$(D2_EXTRA)),$(BUILD_DIR)/d2_n64.elf)
 	@mkdir -p $(dir $@) $(FS_STAGE)
 	@echo "    [DFS STAGE VADPCM] $(FS_STAGE)"
 	@cp -al $(FS_DIR)/* $(FS_STAGE)/ 2>/dev/null || cp -r $(FS_DIR)/* $(FS_STAGE)/
@@ -156,6 +157,7 @@ ifneq ($(strip $(MEDIA_ARGS)),)
 endif
 	@echo "    [LEVPACK] $(FS_STAGE)/DRIVER2/LEVPACK.BIN"
 	@python3 tools/pack_levels.py $(FS_STAGE)/DRIVER2 $(FS_STAGE)/DRIVER2/LEVPACK.BIN --remove
+	@if echo '$(D2_EXTRA)' | grep -q D2_STATE_HASH; then python3 tools/state_ranges.py $(BUILD_DIR)/d2_n64.map $(FS_STAGE)/statehash.bin; else rm -f $(FS_STAGE)/statehash.bin; fi
 	@echo "    [DFS] $@"
 	$(N64_MKDFS) $@ $(FS_STAGE)
 	@if [ "$$(wc -c < "$@")" -gt 65011712 ]; then rm -f "$@"; echo "DragonFS exceeds 62 MiB. Reduce FMV_IDS or CITIES."; exit 1; fi
