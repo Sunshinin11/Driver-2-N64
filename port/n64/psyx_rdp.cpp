@@ -907,6 +907,9 @@ static void d2_atlas_dump(void)
 #endif
 static bool upload_win(int px, int py, int clut, int u0, int v0, int w, int h)
 {
+#ifdef D2_UPTRACE
+    { extern int CameraCnt; if ((CameraCnt % 150) == 0 && CameraCnt >= 300) debugf("[ut] %d %d %d %d %d %d %d %d\n", CameraCnt, px, py, clut | (s_palIA ? 0x10000 : 0), u0, v0, w, h); }
+#endif
 #ifdef D2_TEX_STATS
     d2_atlas_note(px, py, clut, u0, v0, w, h);
     { d2_vram_use(d2_vramUseR, px + (u0 >> 2), py + v0, (w + 3) >> 2, h); }
