@@ -435,12 +435,22 @@ void PsyX_SPUAL_SetKey(int on, u_int bits) { if (!s_spuInited) return; for (int 
 int PsyX_SPUAL_GetKeyStatus(u_int bits) { int r = 0; if (s_spuInited) for (int n = 0; n < D2_SPU_VOICES; n++) if ((bits & (1u << n)) && mixer_ch_playing(n)) r |= 1u << n; return r; }
 void PsyX_SPUAL_GetAllKeysStatus(char *s) { for (int n = 0; n < D2_SPU_VOICES; n++) s[n] = s_spuInited && mixer_ch_playing(n); }
 int PsyX_SPUAL_SetMute(int on) { int old = s_spuMute; s_spuMute = on != 0; if (s_spuInited) { for (int n = 0; n < D2_SPU_VOICES; n++) d2_spu_apply_voice(&s_spuVoice[n], n); } return old; }
+// O mixer so precisa ser chamado quando um buffer de audio libera (~3 vezes por quadro de 50 ms); as chamadas vem de dentro
+// dos lacos de desenho (~500 por quadro) e cada uma consultava a fila do AI. Aqui so a cada 1 ms (C0_COUNT, 46875 por ms).
+static inline void d2_mix_throttled()
+{
+    static uint32_t s_lastMix;
+    const uint32_t now = C0_COUNT();
+    if (now - s_lastMix < 46875u) return;
+    s_lastMix = now;
+    mixer_try_play();
+}
 void d2_audio_pump() {
     d2_sys_pump_vbl_cb();
-    if (s_spuInited) mixer_try_play();
+    if (s_spuInited) d2_mix_throttled();
 }
 // so alimenta o mixer (sem os callbacks de VBL): chamada dentro de laços longos, como o desenho da OT
-void d2_audio_mix() { if (s_spuInited) mixer_try_play(); }
+void d2_audio_mix() { if (s_spuInited) d2_mix_throttled(); }
 int PsyX_SPUAL_SetReverb(int) { return 0; }
 int PsyX_SPUAL_GetReverbState() { return 0; }
 u_int PsyX_SPUAL_SetReverbVoice(int, u_int) { return 0; }
