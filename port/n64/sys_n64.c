@@ -18,7 +18,12 @@ extern void d2_audio_pump(void);
 // build para outro (medido: o custo do quadro variava ~10% so com isso, o que esconde o efeito de cada otimizacao).
 __attribute__((aligned(8192), section(".data.d2_dc_anchor"))) char d2_dc_anchor_data[16] = {1};
 __attribute__((aligned(8192), section(".bss.d2_dc_anchor"))) char d2_dc_anchor_bss[16];
-void d2_dc_anchor_keep(void) { __asm__ volatile("" :: "r"(d2_dc_anchor_data), "r"(d2_dc_anchor_bss)); }
+// Tabelas do envio de poligonos (.bss.d2_hot: assinatura da janela de textura, bancos de paleta, celula de cada CLUT) logo depois
+// da ancora, nos indices 0x10..~0x1200 do cache de dados. Medido no ares-64: no lugar antigo elas caiam nos mesmos indices da pilha
+// dos lacos de desenho e das variaveis da fila do RSP (~0x1780..0x1b80) e se expulsavam a cada poligono. O fim do bloco e outra
+// ancora de 8 KB: o resto do .bss fica nos mesmos indices de antes.
+__attribute__((aligned(8192), section(".bss.d2_hotend"))) char d2_dc_hotend_bss[16];
+void d2_dc_anchor_keep(void) { __asm__ volatile("" :: "r"(d2_dc_anchor_data), "r"(d2_dc_anchor_bss), "r"(d2_dc_hotend_bss)); }
 
 static void vi_handler(void)
 {

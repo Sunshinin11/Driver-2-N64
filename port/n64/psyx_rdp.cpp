@@ -169,9 +169,9 @@ static void rdp_init_once(void)
 
 // ---------------------------------------------------------------- versoes da VRAM (para invalidar o cache de texturas)
 // grade de 16 x 16 celulas: 64 palavras de largura x 32 linhas de altura
-static unsigned int s_cellVer[16 * 16];
+static __attribute__((section(".bss.d2_hot"), aligned(16))) unsigned int s_cellVer[16 * 16];
 static unsigned int s_vramWrites;
-static unsigned int s_cellPref[17][17];
+static __attribute__((section(".bss.d2_hot"), aligned(16))) unsigned int s_cellPref[17][17];
 static bool s_cellPrefDirty = true;
 
 extern "C" void d2_vram_touch(int x, int y, int w, int h)
@@ -554,7 +554,7 @@ static bool s_tmemWin;                // a TMEM (metade baixa) contem a janela s
 static bool s_tmemDirty = true;       // TMEM ou TILE alterado: requer sincronizacao na proxima primitiva
 // ---------------------------------------------------------------- bancos de paleta na TMEM (CI4): 16 bancos de 16 cores; o banco 0 fica
 // para o caminho antigo, 1..15 sao um cache LRU (clut -> banco). Acerto = so troca o banco no TILE0 (1 comando).
-static struct { int clut; unsigned int gen, lru; } s_bank[16];
+static __attribute__((section(".bss.d2_hot"), aligned(16))) struct { int clut; unsigned int gen, lru; } s_bank[16];
 static unsigned int s_bankLru;
 static int s_curBank = -1;            // banco configurado no TILE0 da janela (-1 = desconhecido)
 static int s_pbClut = -1; static unsigned int s_pbVw, s_pbCver;
@@ -864,7 +864,7 @@ static void pal_select_bank(int b)
 // ---------------------------------------------------------------- D2_TEXWIN: janela fixa de 64x64 texels (CI4, 2 KB) na TMEM
 // Em vez de carregar o retangulo exato de cada triangulo, carrega uma janela de 64x64 da VRAM sombra e mantem enquanto os
 // triangulos seguintes couberem nela (mesma pagina, VRAM nao alterada). A carga e um unico LOAD_TILE (tiles fixos).
-static struct { int px, py, wu0, wv0; unsigned int sig, vw; } s_win;
+static __attribute__((section(".bss.d2_hot"), aligned(16))) struct { int px, py, wu0, wv0; unsigned int sig, vw; } s_win;
 static TexSlot s_winTag;
 #ifndef D2_WINALIGN
 #define D2_WINALIGN 16

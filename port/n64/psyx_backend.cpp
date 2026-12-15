@@ -62,7 +62,7 @@ unsigned short d2_vramLc[512 * 512] __attribute__((aligned(64)));
 
 unsigned short d2_clut_map[512 * 64];
 unsigned short d2_clut_pool[D2_CLUT_MAX][16];
-unsigned short d2_clut_cell[D2_CLUT_MAX];
+__attribute__((section(".bss.d2_hot"), aligned(16))) unsigned short d2_clut_cell[D2_CLUT_MAX];
 int d2_clut_n, d2_clut_bad;
 extern "C" void d2_clut_pos(unsigned int h, int *x, int *y) { d2_clut_xy(h, x, y); }
 unsigned short d2_clut_h(int x, int y)
