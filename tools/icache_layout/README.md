@@ -18,7 +18,9 @@ não desloca o código do quadro, e a ordem continua valendo.
    (na raiz do repositório: o alinhamento de cada seção vem dos objetos em `build_d2/o`).
 5. `python3 tools/icache_layout/prep.py d.json a.json hot.ld a.trace ic`
 6. `cc -O3 -o icsim tools/icache_layout/icsim.c -lm && ./icsim ic opt 1500 11 full`
-7. `python3 tools/icache_layout/mkld.py ic ic.best > hot.ld`, compile e meça de novo.
+7. `python3 tools/icache_layout/mkld.py ic ic.best tools/icache_layout/data_sections.ld > hot.ld`, compile e meça de novo.
+   `data_sections.ld` guarda as posições fixas de dados (âncoras de 8 KB do cache de dados e variáveis colocadas longe da pilha),
+   escolhidas com o histórico de recargas por endereço do ares-64 (`dcacheHistStart`/`dcacheHistWrite`).
 
 ---
 
@@ -30,4 +32,6 @@ order of the `.text` sections and search for the order with the fewest refills. 
 (`--section-ordering-file`). The simulator reproduces the trace's own refill count within ~0.03%.
 
 In `full` mode **every** function executed in the trace goes into the list, in a fixed order, so changing code that does not run
-during the frame does not move the frame's code and the order stays valid. The steps are the same as above.
+during the frame does not move the frame's code and the order stays valid. The steps are the same as above; `data_sections.ld`
+holds the fixed data placements (8 KB data-cache anchors and variables moved away from the stack), chosen from the ares-64
+per-address refill history.
