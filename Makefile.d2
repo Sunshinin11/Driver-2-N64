@@ -42,6 +42,10 @@ D2_OPT += -DD2_NO_TANNER_SHADOW
 
 D2_OPT += -DD2_RSP_GPU=1
 PLAT_OBJS += $(BUILD_DIR)/port/n64/rsp_d2gpu.o
+# projecao dos vertices dos predios no RSP (rsp_d2vp.S + d2_rspproj.cpp)
+D2_OPT += -DD2_RSP_PROJ
+PLAT_OBJS += $(BUILD_DIR)/port/n64/rsp_d2vp.o $(OBJ_DIR)/port/n64/d2_rspproj.o
+OBJS += $(BUILD_DIR)/port/n64/rsp_d2vp.o $(OBJ_DIR)/port/n64/d2_rspproj.o
 # A1: microcodigo com sync seletivo so quando pedido (-DD2_SYNC_SELETIVO em D2_EXTRA)
 $(BUILD_DIR)/port/n64/rsp_d2gpu.o: RSPASFLAGS += $(filter -DD2_SYNC_SELETIVO,$(D2_EXTRA))
 OBJS += $(BUILD_DIR)/port/n64/rsp_d2gpu.o

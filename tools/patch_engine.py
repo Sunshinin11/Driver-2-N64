@@ -1603,6 +1603,34 @@ P('Game/C/draw.c',
   "\treturn 0;\n}\n\n\n// [D] [T] [A] custom\nvoid PlotModelSubdivNxN(",
   "\treturn 0;\n}\n#ifdef D2_DIST_BAL\n#pragma pop_macro(\"DRAW_LOD_DIST_LOW\")\n#pragma pop_macro(\"DRAW_LOD_DIST_HIGH\")\n#endif\n\n\n// [D] [T] [A] custom\nvoid PlotModelSubdivNxN(")
 
+# --- projecao dos predios no RSP (-DD2_RSP_PROJ, port/n64/rsp_d2vp.S): assim que a lista de predios fica pronta, D2VpPrepass monta a
+# mesma camera que DrawAllBuildings vai montar para cada predio (sem mexer no estado do GTE) e pede ao RSP a projecao de todos os
+# vertices do modelo; o RSP trabalha enquanto a CPU desenha objetos animados, sprites e ladrilhos. DrawAllBuildings so le o resultado.
+P('Game/C/draw.c',
+  "// [D] [T]\n#ifdef D2_DIST_BAL\n#pragma push_macro(\"DRAW_LOD_DIST_HIGH\")",
+  "#ifdef D2_RSP_PROJ\nextern \"C\" void d2_vp_begin(void);\nextern \"C\" void d2_vp_add(const void *verts, int n, const void *mtx, const int *tr);\nextern \"C\" void d2_vp_kick(void);\nextern \"C\" void d2_vp_use(int on);\n"
+  "// mesmos limites de LOD que DrawAllBuildings (com D2_DIST_BAL ela os redefine logo abaixo). Se divergirem, o modelo pedido nao\n// confere em vc_begin e o predio e projetado na CPU: so perde o ganho.\n#ifdef D2_DIST_BAL\n#define VP_LOD_HIGH 3000\n#define VP_LOD_LOW 6000\n#else\n#define VP_LOD_HIGH DRAW_LOD_DIST_HIGH\n#define VP_LOD_LOW DRAW_LOD_DIST_LOW\n#endif\n"
+  "static void D2VpPrepass(CELL_OBJECT** objects, int num_buildings)\n{\n\tVECTOR vfc;\n\td2x_stfc(&vfc);\n\tMATRIX& lc = inv_camera_matrix;\n"
+  "\twhile (num_buildings-- > 0)\n\t{\n\t\tCELL_OBJECT* cop = *objects++;\n\t\tSVECTOR local;\n\t\tVECTOR vec;\n\t\tVecSubtract(&local, &cop->pos, &vfc);\n"
+  "\t\tvec.vx = FIXED(lc.m[0][0] * local.vx + lc.m[0][1] * local.vy + lc.m[0][2] * local.vz);\n"
+  "\t\tvec.vy = FIXED(lc.m[1][0] * local.vx + lc.m[1][1] * local.vy + lc.m[1][2] * local.vz);\n"
+  "\t\tvec.vz = FIXED(lc.m[2][0] * local.vx + lc.m[2][1] * local.vy + lc.m[2][2] * local.vz);\n"
+  "\t\tconst int Z = (vec.vx >> 1 < 0) ? vec.vz - vec.vx : vec.vz + vec.vx;\n"
+  "\t\tbool useLod = Z > VP_LOD_LOW;\n#ifdef D2_TEST_BUILDING_RANGE\n\t\tuseLod |= ABS(cop->pos.vx - camera_position.vx) > 13000 || ABS(cop->pos.vz - camera_position.vz) > 13000;\n#endif\n"
+  "\t\tMODEL* model = useLod ? pLodModels[cop->type] : modelpointers[cop->type];\n"
+  "#ifdef D2_T3D_QUEUE\n\t\tif (Z > VP_LOD_HIGH)\n\t\t{\n\t\t\tint t3dIdx = cop->type;\n\t\t\tif (Z > VP_LOD_LOW + VP_LOD_LOW / 4 && Low2LowerDetailTable && Low2LowerDetailTable[t3dIdx] != 0xFFFF)\n\t\t\t\tt3dIdx = Low2LowerDetailTable[t3dIdx];\n\t\t\tif (d2_t3d_has_model(t3dIdx))\n\t\t\t\tcontinue;\n\t\t}\n#endif\n"
+  "\t\td2_vp_add(GET_MODEL_DATA(SVECTOR, model, vertices), model->num_vertices, &CompoundMatrix[cop->yang], &vec.vx);\n\t}\n}\n#endif\n"
+  "// [D] [T]\n#ifdef D2_DIST_BAL\n#pragma push_macro(\"DRAW_LOD_DIST_HIGH\")")
+P('Game/C/draw.c',
+  "\tplotContext.primptr = plotContext.current->primptr;\n\n\tot = plotContext.current->ot + 8;\n",
+  "\tplotContext.primptr = plotContext.current->primptr;\n\n\tot = plotContext.current->ot + 8;\n#ifdef D2_RSP_PROJ\n\td2_vp_use(1);\n#endif\n")
+P('Game/C/draw.c',
+  "\t\tobjects++;\n\t}\n\n\t// advance primitive buffer\n\tcurrent->primptr = plotContext.primptr;\n",
+  "\t\tobjects++;\n\t}\n\n\t// advance primitive buffer\n\tcurrent->primptr = plotContext.primptr;\n#ifdef D2_RSP_PROJ\n\td2_vp_use(0);\n#endif\n")
+P('Game/C/draw.c',
+  "\tSetupPlaneColours(combointensity);\n\n\tif (drawData.anim_objs_found)",
+  "#ifdef D2_RSP_PROJ\n\td2_vp_begin();\n#ifndef D2_DIAG_NO_BUILDINGS\n\tif (drawData.other_models_found)\n\t\tD2VpPrepass((CELL_OBJECT**)model_object_ptrs, drawData.other_models_found);\n#endif\n\td2_vp_kick();\n#endif\n\tSetupPlaneColours(combointensity);\n\n\tif (drawData.anim_objs_found)")
+
 # --- menus em alta resolucao (psyx_rdp.cpp d2_display_set): antes de carregar a fase, volta a tela para 320x240 e devolve
 # a RAM das telas de 512x480 (os sons e modelos da fase precisam dela) ---
 P('Game/C/main.c',

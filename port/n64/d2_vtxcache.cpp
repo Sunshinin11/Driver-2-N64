@@ -30,11 +30,144 @@ static unsigned short s_vcCur = 1;
 static D2XCam s_vcCam0;
 static const SVECTOR *s_vcSrc;
 
+static VCEnt *s_vcBase = s_vc;        // cache do modelo atual: s_vc (CPU, sob demanda) ou o resultado do RSP
+
+#ifdef D2_RSP_PROJ
+// ---------------------------------------------------------------- projecao dos predios no RSP
+// DrawMapPSX chama d2_vp_begin/d2_vp_add/d2_vp_kick assim que a lista de predios fica pronta: o RSP (livre nesse ponto do quadro)
+// projeta todos os vertices de cada predio enquanto a CPU desenha objetos animados, sprites e o chao. Em DrawAllBuildings, vc_begin
+// usa o resultado do RSP quando o modelo e a camera (rotacao, translacao, H, deslocamento) sao exatamente os do pedido; senao projeta
+// na CPU como antes. O RSP faz a mesma conta bit a bit (rsp_d2vp.S), entao a imagem nao muda.
+extern "C" void d2_rspvp_setproj(unsigned int hw, unsigned int ofx, unsigned int ofy);
+extern "C" void d2_rspvp_cmd(const void *src, int n, void *out, const unsigned short *row);
+extern "C" void d2_rspvp_mark(int g);
+extern "C" void d2_rspvp_wait(int g);
+extern "C" void d2_rspvp_wb(const void *p, int bytes);
+extern "C" void d2_rspvp_inv(void *p, int bytes);
+enum { VP_MAXS = 96, VP_MAXV = 6144, VP_TAG = 0x8000 };
+struct VPSlot { const SVECTOR *src; const VCEnt *out; int tr[3]; short rot[9]; };
+static VPSlot s_vp[VP_MAXS];
+static VCEnt s_vpOut[VP_MAXV] __attribute__((aligned(16)));
+static int s_vpN, s_vpPos, s_vpUsed, s_vpOfx, s_vpOfy;
+static unsigned int s_vpH;
+static bool s_vpOk, s_vpOn;
+static int s_vpGrpEnd[4], s_vpGrps, s_vpGrpSynced;   // fim (em pedidos) de cada grupo enviado; grupos ja esperados
+#ifdef D2_RSP_PROJ_LOG
+#include <cop0.h>
+extern "C" void debugf(const char *fmt, ...);
+static unsigned s_vpHit, s_vpMiss, s_vpFrames, s_vpVerts; static unsigned long long s_vpWait;
+#endif
+static inline int vp_abs(int a) { return a < 0 ? -a : a; }
+
+extern "C" void d2_vp_begin(void)
+{
+#ifdef D2_RSP_PROJ_LOG
+	if (++s_vpFrames == 60)
+	{
+		debugf("[rspproj] modelos %u/q  vertices %u/q  usados %u  cpu %u  espera %u us/q\n", (unsigned)(s_vpHit + s_vpMiss) / 60, s_vpVerts / 60,
+			s_vpHit / 60, s_vpMiss / 60, (unsigned)(s_vpWait * 1000 / 46875 / 60));
+		s_vpFrames = s_vpHit = s_vpMiss = s_vpVerts = 0; s_vpWait = 0;
+	}
+#endif
+	s_vpN = s_vpPos = s_vpUsed = s_vpGrps = s_vpGrpSynced = 0; s_vpOn = false;
+	s_vpH = d2xf.h; s_vpOfx = d2xf.ofx; s_vpOfy = d2xf.ofy;
+	s_vpOk = s_vpH <= 0xffff;
+	if (!s_vpOk) return;
+	const unsigned int lim = (s_vpH >> 1) + 1;   // H < 2*sz  <=>  sz >= H/2 + 1
+	d2_rspvp_setproj((s_vpH << 16) | ((lim ^ 0x8000) & 0xffff), (unsigned int)s_vpOfx, (unsigned int)s_vpOfy);
+}
+// a camera que DrawAllBuildings vai montar para este predio (Apply_InvCameraMatrixAndSetMatrix): rotacao mtx (MATRIX2), translacao tr
+extern "C" void d2_vp_add(const void *verts, int n, const void *mtx, const int *tr)
+{
+	if (!s_vpOk || s_vpN >= VP_MAXS || n <= 0 || n > 256 || s_vpUsed + n > VP_MAXV) return;
+	const short *m = (const short *)mtx;
+	// faixas em que o acumulador de 48 bits do RSP da o mesmo resultado que a conta em 32 bits da CPU
+	int big = 0;
+	for (int k = 0; k < 9; k++) big |= vp_abs(m[k]) > 0x4000;
+	for (int j = 0; j < 3; j++) big |= vp_abs(tr[j]) >= (1 << 28);
+	if (big) return;
+	VPSlot &sl = s_vp[s_vpN];
+	unsigned short row[24] __attribute__((aligned(4)));
+	for (int j = 0; j < 3; j++)
+	{
+		const int t = tr[j], tl = (short)(t & 0xffff), th = (t - tl) >> 16;
+		row[j * 8 + 0] = (unsigned short)tl; row[j * 8 + 1] = (unsigned short)(th * 4);
+		for (int k = 0; k < 3; k++) { const int rp = m[j * 3 + k] << 4; row[j * 8 + 2 + k * 2] = (unsigned short)rp; row[j * 8 + 3 + k * 2] = (unsigned short)(rp >> 16); }
+		sl.tr[j] = t;
+	}
+	for (int k = 0; k < 9; k++) sl.rot[k] = m[k];
+	VCEnt *out = &s_vpOut[s_vpUsed];
+	const int n2 = (n + 1) & ~1;           // cada predio comeca numa linha de cache propria
+	s_vpUsed += n2;
+	d2_rspvp_wb(verts, n * 8);             // vertices do modelo: nada pendente no cache de dados
+	d2_rspvp_inv(out, n2 * 8);             // a CPU so le depois do RSP escrever
+	d2_rspvp_cmd(verts, n, out, row);
+	sl.src = (const SVECTOR *)verts; sl.out = out;
+	s_vpN++;
+#ifdef D2_RSP_PROJ_LOG
+	s_vpVerts += n;
+#endif
+}
+// fecha o grupo de pedidos atual e manda o RSP comecar (cada grupo tem seu ponto de sincronizacao: ladrilhos no RSP foram
+// medidos e descartados, ~6 vertices por modelo nao pagam o custo fixo do pedido)
+extern "C" void d2_vp_kick(void)
+{
+	if (s_vpGrps < 4 && s_vpN > (s_vpGrps ? s_vpGrpEnd[s_vpGrps - 1] : 0)) { d2_rspvp_mark(s_vpGrps); s_vpGrpEnd[s_vpGrps++] = s_vpN; }
+}
+// DrawAllBuildings liga o uso so enquanto desenha (os pedidos ficam na ordem em que ele desenha)
+extern "C" void d2_vp_use(int on) { s_vpOn = on && s_vpN > 0; }
+// o predio pedido com a camera atual do GTE (rotacao, translacao, H e deslocamento identicos), ou nullptr
+static const VCEnt *vp_find(const SVECTOR *src)
+{
+	if (d2xf.h != s_vpH || d2xf.ofx != s_vpOfx || d2xf.ofy != s_vpOfy) return nullptr;
+	const short *r = &d2xf.rot[0][0];
+	for (int k = s_vpPos; k < s_vpN && k < s_vpPos + 8; k++)
+	{
+		const VPSlot &sl = s_vp[k];
+		if (sl.src != src || sl.tr[0] != d2xf.tr[0] || sl.tr[1] != d2xf.tr[1] || sl.tr[2] != d2xf.tr[2]) continue;
+		int d = 0;
+		for (int q = 0; q < 9; q++) d |= sl.rot[q] ^ r[q];
+		if (d) continue;
+		while (s_vpGrpSynced < s_vpGrps && k >= (s_vpGrpSynced ? s_vpGrpEnd[s_vpGrpSynced - 1] : 0))
+		{   // primeiro pedido deste grupo: espera o RSP terminar o grupo
+#ifdef D2_RSP_PROJ_LOG
+			const unsigned int t0 = C0_COUNT(); d2_rspvp_wait(s_vpGrpSynced); s_vpWait += C0_COUNT() - t0;
+#else
+			d2_rspvp_wait(s_vpGrpSynced);
+#endif
+			s_vpGrpSynced++;
+		}
+		if (k >= (s_vpGrps ? s_vpGrpEnd[s_vpGrps - 1] : 0)) return nullptr;   // (pedido fora de grupo enviado: nao acontece)
+		s_vpPos = k + 1;
+		return sl.out;
+	}
+	return nullptr;
+}
+#endif
+
 static inline void vc_begin(const SVECTOR *src)
 {
 	s_vcSrc = src;
-	d2x_cam(&s_vcCam0);
+	d2x_cam(&s_vcCam0);                  // (o caminho subdividido projeta na CPU com esta camera mesmo quando o modelo veio do RSP)
+#ifdef D2_RSP_PROJ
+	if (__builtin_expect(s_vpOn, 0))
+	{
+		if (const VCEnt *b = vp_find(src)) { s_vcBase = (VCEnt *)b; s_vcCur = VP_TAG;
+#ifdef D2_RSP_PROJ_LOG
+			s_vpHit++;
+#endif
+			return; }
+#ifdef D2_RSP_PROJ_LOG
+		s_vpMiss++;
+#endif
+	}
+	static unsigned short s_vcGen = 1;
+	if (++s_vcGen >= VP_TAG) { for (int i = 0; i < 256; i++) s_vc[i].gen = 0; s_vcGen = 1; }
+	s_vcCur = s_vcGen;
+#else
 	if (++s_vcCur == 0) { for (int i = 0; i < 256; i++) s_vc[i].gen = 0; s_vcCur = 1; }
+#endif
+	s_vcBase = s_vc;
 }
 // projecao so para desenho (nao altera o estado do GTE emulado do jogo): soma de produtos em 32 bits (a translacao e multipla de 4096,
 // entao (tr<<12 + S)>>12 == tr + (S>>12)) e divisao H/SZ por uma unica instrucao divu em vez da tabela UNR do PS1 (diferenca <= 1/65536 em h)
@@ -57,7 +190,7 @@ static __attribute__((noinline)) void vc_proj(const SVECTOR *v, unsigned int *xy
 // projeta o vertice i do modelo (uma vez por modelo); devolve a entrada
 static inline const VCEnt *vc_get(int i)
 {
-	VCEnt *e = &s_vc[i];
+	VCEnt *e = &s_vcBase[i];
 	if (__builtin_expect(e->gen != s_vcCur, 0))
 	{
 		unsigned int xy, z;
