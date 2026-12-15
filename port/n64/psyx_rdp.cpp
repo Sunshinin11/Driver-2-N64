@@ -2193,15 +2193,19 @@ static __attribute__((noinline, cold)) bool rsp_ft4_split(const short *xs, const
     if (ns > 5 || nt > 5 || ns * nt > 16) return false;
     short gx[6][6], gy[6][6]; unsigned char gu[6][6], gv[6][6];
     const int den = ns * nt;
+    // divisao por den (1..16) como multiplicacao pelo inverso: numeradores sempre >= 0 e < 2^20, e ((n * m) >> 32) == n / den
+    // para todo n < 2^22 (verificado exaustivamente para den 2..16); divu custava ~37 ciclos, 4 por ponto da grade
+    const uint32_t dm = den > 1 ? (uint32_t)((1ull << 32) / (uint32_t)den) + 1u : 0u;
+    auto dv = [dm](int n) -> int { return dm ? (int)(((uint64_t)(uint32_t)n * dm) >> 32) : n; };
     for (int j = 0; j <= nt; j++)
         for (int i = 0; i <= ns; i++)
         {
             const int w0 = (ns - i) * (nt - j), w1 = i * (nt - j), w2 = (ns - i) * j, w3 = i * j;
             const int bx = 32768, hd = den >> 1;
-            gx[j][i] = (short)(((w0 * (xs[0] + bx) + w1 * (xs[1] + bx) + w2 * (xs[2] + bx) + w3 * (xs[3] + bx) + hd) / den) - bx);
-            gy[j][i] = (short)(((w0 * (ys[0] + bx) + w1 * (ys[1] + bx) + w2 * (ys[2] + bx) + w3 * (ys[3] + bx) + hd) / den) - bx);
-            gu[j][i] = (unsigned char)((w0 * us[0] + w1 * us[1] + w2 * us[2] + w3 * us[3] + hd) / den);
-            gv[j][i] = (unsigned char)((w0 * vs[0] + w1 * vs[1] + w2 * vs[2] + w3 * vs[3] + hd) / den);
+            gx[j][i] = (short)(dv(w0 * (xs[0] + bx) + w1 * (xs[1] + bx) + w2 * (xs[2] + bx) + w3 * (xs[3] + bx) + hd) - bx);
+            gy[j][i] = (short)(dv(w0 * (ys[0] + bx) + w1 * (ys[1] + bx) + w2 * (ys[2] + bx) + w3 * (ys[3] + bx) + hd) - bx);
+            gu[j][i] = (unsigned char)dv(w0 * us[0] + w1 * us[1] + w2 * us[2] + w3 * us[3] + hd);
+            gv[j][i] = (unsigned char)dv(w0 * vs[0] + w1 * vs[1] + w2 * vs[2] + w3 * vs[3] + hd);
         }
     for (int j = 0; j < nt; j++)
         for (int i = 0; i < ns; i++)
