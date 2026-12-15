@@ -63,7 +63,8 @@ static void d2_exc_handler(exception_t *exc)
 int main(void)
 {
     register_exception_handler(d2_exc_handler);
-#if D2_LOG
+    { extern void d2_dc_anchor_keep(void); d2_dc_anchor_keep(); }
+#if D2_LOG || defined(D2_BENCH_IDLE) // (a bancada parada so imprime as marcas de posicao, sem a telemetria do D2_LOG)
     // log/telemetria (ISViewer no emulador, USB no flashcart). Fica fora da ROM de jogar (D2_LOG=0): num EverDrive sem PC
     // cada linha de log pode travar o jogo por ate ~0,1 s (relato do Half-Life 64).
     debug_init_isviewer();

@@ -3,6 +3,10 @@
 // Na ROM de jogar (D2_LOG=0) tudo vira nada.
 #ifndef D2_PHASE_H
 #define D2_PHASE_H
+// bancada parada (D2_BENCH_IDLE): histograma do trabalho de cada quadro (sys_n64.c d2_fw_frame), sempre ligado nessas ROMs de medicao
+#if defined(D2_BENCH_IDLE) && !defined(D2_DIAG_FRAMEWORK)
+#define D2_DIAG_FRAMEWORK
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif

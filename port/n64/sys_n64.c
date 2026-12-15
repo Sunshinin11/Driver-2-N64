@@ -2,6 +2,8 @@
 // Ponte "pura libdragon" (sem cabecalhos do PS1, para nao haver conflito de nomes): tempo, vblank e controle.
 #include <libdragon.h>
 #include <stdint.h>
+#include <string.h>
+#include <stdio.h>
 
 static volatile int vbl_count;
 static void (*vbl_cb)(void);
@@ -10,6 +12,13 @@ static int last_cb_vbl;
 static volatile int last_present_vbl;
 static void d2_hang_report(void);
 extern void d2_audio_pump(void);
+
+// Ancoras do cache de dados (8 KB, mapeamento direto): .data e .bss comecam num multiplo de 8 KB (hot.ld as poe primeiro).
+// Sem isso, qualquer mudanca no tamanho do codigo desloca todos os dados em relacao ao cache e as colisoes mudam de um
+// build para outro (medido: o custo do quadro variava ~10% so com isso, o que esconde o efeito de cada otimizacao).
+__attribute__((aligned(8192), section(".data.d2_dc_anchor"))) char d2_dc_anchor_data[16] = {1};
+__attribute__((aligned(8192), section(".bss.d2_dc_anchor"))) char d2_dc_anchor_bss[16];
+void d2_dc_anchor_keep(void) { __asm__ volatile("" :: "r"(d2_dc_anchor_data), "r"(d2_dc_anchor_bss)); }
 
 static void vi_handler(void)
 {
@@ -51,9 +60,15 @@ extern volatile uint32_t d2_vram_conv_ticks;   // A3: ticks gastos convertendo/e
 static uint32_t s_spConv0;
 #endif
 
+#ifdef D2_DIAG_FRAMEWORK
+static uint32_t s_fwSpool;
+#endif
 static void spool_note(int done)
 {
     const uint32_t dt = C0_COUNT() - s_spT0;
+#ifdef D2_DIAG_FRAMEWORK
+    s_fwSpool += dt;
+#endif
     s_sp.items += done;
 #if D2_LOG
     const uint32_t conv = d2_vram_conv_ticks - s_spConv0;
@@ -92,14 +107,45 @@ int d2_spool_slice_yield(int done, int force)
 }
 
 // Espera ate o contador de vblank chegar em 'target' (com saida de seguranca se o VI parar: 100 ms por quadro).
+#ifdef D2_DIAG_FRAMEWORK
+// diagnostico: trabalho de cada quadro (intervalo entre duas apresentacoes menos o tempo em espera de vblank), histograma a cada 300 quadros
+static uint32_t s_fwShow, s_fwWait, s_fwIn; static unsigned s_fwN, s_fwHist[40], s_fwSlow, s_fwSlowNoSp; static uint64_t s_fwSum, s_fwSpSum;
+void d2_fw_frame(void)
+{
+    const uint32_t now = C0_COUNT();
+    if (s_fwShow)
+    {
+        const unsigned us = (unsigned)((now - s_fwShow - s_fwWait) / 47u);   // (46,875 ticks por ms)
+        s_fwSum += us; s_fwN++;
+        int b = (int)(us / 1000) - 35; if (b < 0) b = 0; if (b > 39) b = 39; s_fwHist[b]++;
+        const unsigned sp = s_fwSpool / 47u; s_fwSpSum += sp;
+        if (us >= 50000) s_fwSlow++;
+        if (us - sp >= 50000) s_fwSlowNoSp++;
+        if (s_fwN == 60)
+        {
+            extern int CameraCnt; char buf[400]; int o = snprintf(buf, sizeof buf, "[quadro] cc=%d media %u us (spool %u), acima de 50 ms %u/60 (sem spool %u), ms:", CameraCnt, (unsigned)(s_fwSum / 60), (unsigned)(s_fwSpSum / 60), s_fwSlow, s_fwSlowNoSp);
+            for (int k = 0; k < 40; k++) if (s_fwHist[k]) o += snprintf(buf + o, sizeof buf - o, " %d=%u", k + 35, s_fwHist[k]);
+            debugf("%s\n", buf);
+            s_fwN = 0; s_fwSum = 0; s_fwSlow = 0; s_fwSlowNoSp = 0; s_fwSpSum = 0; memset(s_fwHist, 0, sizeof s_fwHist);
+        }
+    }
+    s_fwShow = now; s_fwWait = 0; s_fwSpool = 0;
+}
+#endif
 void d2_sys_wait_vbl_until(int target)
 {
+#ifdef D2_DIAG_FRAMEWORK
+    s_fwIn = C0_COUNT();
+#endif
     double t0 = d2_sys_now_ms();
     while ((vbl_count - target) < 0)
     {
         d2_audio_pump();
         if (d2_sys_now_ms() - t0 > 100.0 * 4) break;
     }
+#ifdef D2_DIAG_FRAMEWORK
+    s_fwWait += C0_COUNT() - s_fwIn;
+#endif
 }
 
 // Mapeia o controle diretamente para as acoes do jogo.
@@ -231,7 +277,15 @@ void d2_read_buttons(uint16_t buttons[2])
 #endif
         }
         { static int lastAbs = -1; if (lastAbs >= 30 && ccAbs > lastAbs && ((ccAbs / 300) != (lastAbs / 300))) { d2_bench_freeze = 40; d2_bench_shot = (unsigned)ccAbs / 300; } lastAbs = ccAbs; }
-        if (cc >= 30) {
+#ifdef D2_BENCH_IDLE
+        // (bancada parada: nenhum botao depois do menu, como um savestate carregado sem ninguem no controle)
+        if (cc >= 30) { buttons[0] = 0; buttons[1] = 0; }
+        if (cc % 30 == 0 && cc != lastCc) { extern int camera_position[4]; debugf("[cam] cc=%d x=%d y=%d z=%d\n", cc, camera_position[0], camera_position[1], camera_position[2]); }
+        if (0)
+#else
+        if (cc >= 30)
+#endif
+        {
             if (cc < lastCc || lastCc < 30) { seed = 12345u; segEnd = cc; turn = 0; }
             while (cc >= segEnd) {
                 seed = seed * 1103515245u + 12345u;

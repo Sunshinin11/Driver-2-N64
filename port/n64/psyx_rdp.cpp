@@ -1333,6 +1333,9 @@ static void d2_phase_frame(void)
     s_phN = 0;
 }
 #endif
+#ifdef D2_DIAG_FRAMEWORK
+extern "C" void d2_fw_frame(void);
+#endif
 char PsyX_BeginScene(void)
 {
     if (s_scene) return 0;
@@ -1567,6 +1570,9 @@ void PsyX_EndScene(void)
     }
 #endif
     rdpq_detach_show();
+#ifdef D2_DIAG_FRAMEWORK
+    d2_fw_frame();
+#endif
 #if D2_DPC_HUD
     { static unsigned prevShow; const unsigned t = (unsigned)get_ticks(); if (prevShow) d2_hud_frame_ticks = t - prevShow; prevShow = t; if (d2_hud_end_mark) *d2_hud_end_mark = t; }
 #endif
