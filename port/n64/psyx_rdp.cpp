@@ -327,6 +327,13 @@ static inline unsigned short pal_word(int x, int y)
 struct PalEnt { int clut; unsigned int sig, gen, use, vw, cver; int valid, bank; unsigned short pal[16] __attribute__((aligned(16))); };
 #define PAL_CACHE 1024
 static PalEnt s_palCache[PAL_CACHE];
+// copias de paleta reescritas enquanto a anterior ainda podia estar na fila do RDP (ver upload_pal_bank_slow)
+#define PAL16_RING 256
+static unsigned short s_pal16Ring[PAL16_RING][16] __attribute__((aligned(16)));
+static unsigned int s_pal16RingUse[PAL16_RING];
+static int s_pal16RingPos;
+static short s_palRingOf[PAL_CACHE];   // copia do anel em uso por entrada, + 1 (0: a da propria entrada)
+static inline const unsigned short *pal_data(const PalEnt *e) { const int r = s_palRingOf[e - s_palCache]; return r ? s_pal16Ring[r - 1] : e->pal; }
 
 
 struct UploadState
@@ -756,9 +763,20 @@ static void upload_pal_bank_slow(int pkey, int clut)
     }
     if (!ok)
     {
-        if (e->valid && e->use > s_doneCounter) rdp_wait_idle_s(3);      // o RDP ainda pode estar lendo esta paleta
-        for (int i = 0; i < 16; i++) e->pal[i] = pal_word(cx + i, cy);
-        data_cache_hit_writeback(e->pal, 32);
+        // O RDP so le a paleta da RAM quando executa o LOAD_TLUT, que pode ainda estar na fila. Se a copia atual desta
+        // entrada foi usada nos dois ultimos quadros, a versao nova vai para uma copia num anel (em vez de esperar o RDP
+        // ficar ocioso, ~0,8 ms cada vez); so espera se o anel der a volta dentro de dois quadros.
+        const int ei = (int)(e - s_palCache);
+        unsigned short *dst = e->pal;
+        if (e->valid && e->use > s_doneCounter)
+        {
+            const int r = s_pal16RingPos; s_pal16RingPos = (r + 1) & (PAL16_RING - 1);
+            if (s_pal16RingUse[r] > s_doneCounter) rdp_wait_idle_s(3);
+            dst = s_pal16Ring[r]; s_palRingOf[ei] = (short)(r + 1);
+        }
+        else s_palRingOf[ei] = 0;
+        for (int i = 0; i < 16; i++) dst[i] = pal_word(cx + i, cy);
+        data_cache_hit_writeback(dst, 32);
         e->clut = pkey; e->sig = cell_signature(cx, cy, 16, 1); e->cver = cver; e->vw = s_vramWrites; e->valid = 1; e->gen = ++s_genCounter;
     }
     int b = 0;
@@ -796,11 +814,12 @@ static void upload_pal_bank_slow(int pkey, int clut)
             if (sy & 0x20) s_busyTmem = 0;
             if (sy & 0x10) s_busyTile = 0;
             s_busyTile |= 0x80;   // LOAD_TLUT usa o TILE7
-            rspq_write(s_d2gpuOvl, D2G_CMD_LOAD_TLUT, (uint32_t)b | sy, PhysicalAddr(e->pal));
+            rspq_write(s_d2gpuOvl, D2G_CMD_LOAD_TLUT, (uint32_t)b | sy, PhysicalAddr(pal_data(e)));
         }
-        else { track_ovl_switch(0); rdpq_tex_upload_tlut(e->pal, b * 16, 16); }
+        else { track_ovl_switch(0); rdpq_tex_upload_tlut((uint16_t *)pal_data(e), b * 16, 16); }
         s_cTlut++; s_winBase = -1;
         e->use = ++s_useCounter;
+        { const int r = s_palRingOf[e - s_palCache]; if (r) s_pal16RingUse[r - 1] = e->use; }
         s_bank[b].clut = pkey; s_bank[b].gen = e->gen;
         s_tmemDirty = true;
         s_lastUp.clut = -1;
