@@ -203,6 +203,32 @@ def register(P, R):
        "\t\td2x_ldv3(v0, v1, v3);\n\t\td2x_rtpt();\n\n\t\tsetPolyG4(poly);\n\t\tsetSemiTrans(poly, 1);\n\n\t\td2x_stsxy3(&poly->x0, &poly->x1, &poly->x2);\n\t\td2x_stsz3(&z[0], &z[1], &z[2]);\n\n\t\td2x_ldv0(v2);\n\t\td2x_rtps();\n\n\t\td2x_stsxy(&poly->x3);\n\t\td2x_stsz(&z[3]);\n",
        "\t\t/*d2x-sq*/\n\t\tsetPolyG4(poly);\n\t\tsetSemiTrans(poly, 1);\n\t\t{ D2XCam sqc; d2x_cam(&sqc); int sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3; unsigned int sz0, sz1, sz2, sz3;\n\t\tD2X_PV(sqc, v0, sx0, sy0, sz0); D2X_PV(sqc, v1, sx1, sy1, sz1); D2X_PV(sqc, v3, sx2, sy2, sz2); D2X_PV(sqc, v2, sx3, sy3, sz3);\n\t\tpoly->x0 = sx0; poly->y0 = sy0; poly->x1 = sx1; poly->y1 = sy1; poly->x2 = sx2; poly->y2 = sy2; poly->x3 = sx3; poly->y3 = sy3;\n\t\tz[0] = sz0; z[1] = sz1; z[2] = sz2; z[3] = sz3; }\n")
 
+    # D2-1j: ShowFlare + 3 funcoes de brilho/luz (quad FT4 de 4 vertices): projecao direta, sem V0..V2/SXY/SZ/MAC
+    def PGW(path, old, new):
+        """como PG, mas tolera qualquer espaco/linha em branco entre as instrucoes"""
+        toks = [t.strip() for t in old.split('\n') if t.strip()]
+        rx = r'\s*'.join(re.escape(t) for t in toks).replace('d2x_', '(?:gte|d2x)_')
+        R(path, rx, lambda m: new)
+    _DECL = ("/*d2x-fl*/ D2XCam fcam; d2x_cam(&fcam); int sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3; unsigned int sz0, sz1, sz2, sz3;\n"
+             "\tD2X_PV(fcam, &vert[0], sx0, sy0, sz0); D2X_PV(fcam, &vert[1], sx1, sy1, sz1); D2X_PV(fcam, &vert[2], sx2, sy2, sz2);\n")
+    _ST = ("poly->x0 = (short)sx0; poly->y0 = (short)sy0; poly->x1 = (short)sx1; poly->y1 = (short)sy1; poly->x2 = (short)sx2; poly->y2 = (short)sy2;\n"
+           "\tD2X_PV(fcam, &vert[3], sx3, sy3, sz3); poly->x3 = (short)sx3; poly->y3 = (short)sy3;\n")
+    L3 = "d2x_ldv3(&vert[0], &vert[1], &vert[2]);\nd2x_rtpt();\n"
+    PGW('Game/C/debris.c', L3 + "poly = (POLY_FT4*)current->primptr;\npoly->u0 = flare_texture.coords.u0;",
+        "\t" + _DECL + "\tpoly = (POLY_FT4*)current->primptr;\n\tpoly->u0 = flare_texture.coords.u0;")
+    PGW('Game/C/debris.c', "d2x_stsz(&z);\nif (z >> 3 > 39)", "z = (int)sz2;\n\tif (z >> 3 > 39)")
+    PGW('Game/C/debris.c', L3 + "d2x_stsz(&z);\n// discard if too close", "\t" + _DECL + "\tz = (int)sz2;\n\t// discard if too close")
+    PGW('Game/C/debris.c', L3 + "d2x_stsz(&z);\nif (z - 150 < 9851)", "\t" + _DECL + "\tz = (int)sz2;\n\tif (z - 150 < 9851)")
+    PGW('Game/C/debris.c', L3 + "poly->u0 = (texture->coords).u0;", "\t" + _DECL + "\tpoly->u0 = (texture->coords).u0;")
+    PGW('Game/C/debris.c', "d2x_stsxy3(&poly->x0, &poly->x1, &poly->x2);\nd2x_stsz(&z);\nif (z > 39)\n{\nd2x_ldv0(&vert[3]);\nd2x_rtps();",
+        "poly->x0 = (short)sx0; poly->y0 = (short)sy0; poly->x1 = (short)sx1; poly->y1 = (short)sy1; poly->x2 = (short)sx2; poly->y2 = (short)sy2;\n\tz = (int)sz2;\n\tif (z > 39)\n\t{\n\t\tD2X_PV(fcam, &vert[3], sx3, sy3, sz3);")
+    PGW('Game/C/debris.c', "z = 0;\nd2x_stsxy(&poly->x3);\naddPrim(current->ot + z, poly);",
+        "z = 0;\n\t\tpoly->x3 = (short)sx3; poly->y3 = (short)sy3;\n\t\taddPrim(current->ot + z, poly);")
+    PGW('Game/C/debris.c', L3 + "poly = (POLY_FT4*)current->primptr;\npoly->u0 = light_texture.coords.u0;",
+        "\t" + _DECL + "\tpoly = (POLY_FT4*)current->primptr;\n\tpoly->u0 = light_texture.coords.u0;")
+    PGW('Game/C/debris.c', "d2x_stsz(&z);\nif (z - 150 < 9851)", "z = (int)sz2;\n\tif (z - 150 < 9851)")
+    PGW('Game/C/debris.c', "d2x_stsxy3(&poly->x0, &poly->x1, &poly->x2);\nd2x_ldv0(&vert[3]);\nd2x_rtps();\nd2x_stsxy(&poly->x3);", _ST)
+
 # Arquivos do GTE que foram substituidos por inteiro (port/compat/d2_xf.h): os patches antigos sobre eles deixam de valer.
 GONE = {
     'PsyCross/include/psx/inline_c.h', 'PsyCross/include/psx/gtemac.h', 'PsyCross/include/psx/gtereg.h',
