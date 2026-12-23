@@ -23,7 +23,19 @@ extern int combointensity;
 
 // ---------------------------------------------------------------- cache de projecao (indices de vertice de modelo sao u_char)
 // uma entrada de 8 bytes por vertice (um acesso de cache de dados): SXY empacotado (x baixo, y alto), SZ e a geracao
+#ifdef D2_SUBPIXEL
+#undef D2_RSP_PROJ      // o RSP projeta so em pixels inteiros; com sub-pixel a projecao fica na CPU
+struct VCEnt { unsigned int xy; unsigned short z, gen; unsigned int xyq; };   // xyq: x,y em 1/4 de pixel (s13.2), mesma conta de xy sem o truncamento
+static unsigned int s_vcQ;
+extern "C" {   // sem projecao no RSP: o motor chama estas funcoes, que nao fazem nada
+void d2_vp_begin(void) {}
+void d2_vp_add(const void *, int, const void *, const int *) {}
+void d2_vp_kick(void) {}
+void d2_vp_use(int) {}
+}
+#else
 struct VCEnt { unsigned int xy; unsigned short z, gen; };
+#endif
 static VCEnt s_vc[256] __attribute__((aligned(16)));
 static short s_vcCam[256][3];        // IR1..IR3 (posicao na camera): so as versoes com luz dinamica usam
 static unsigned short s_vcCur = 1;
@@ -184,6 +196,13 @@ static __attribute__((noinline)) void vc_proj(const SVECTOR *v, unsigned int *xy
 	const int sx = d2x_clamp((int)(((long long)s_vcCam0.ofx + (long long)ir1 * (int)h) >> 16), -0x400, 0x3ff);
 	const int sy = d2x_clamp((int)(((long long)s_vcCam0.ofy + (long long)ir2 * (int)h) >> 16), -0x400, 0x3ff);
 	*xy = ((unsigned int)(unsigned short)sy << 16) | (unsigned short)sx;
+#ifdef D2_SUBPIXEL
+	{
+		const int qx = d2x_clamp((int)(((long long)s_vcCam0.ofx + (long long)ir1 * (int)h) >> 14), -0x1000, 0xfff);
+		const int qy = d2x_clamp((int)(((long long)s_vcCam0.ofy + (long long)ir2 * (int)h) >> 14), -0x1000, 0xfff);
+		s_vcQ = ((unsigned int)(unsigned short)qy << 16) | (unsigned short)qx;
+	}
+#endif
 	*z = sz;
 	if (cam) { cam[0] = (short)d2x_clamp(a1, -0x8000, 0x7fff); cam[1] = (short)d2x_clamp(a2, -0x8000, 0x7fff); cam[2] = (short)d2x_clamp(a3, -0x8000, 0x7fff); }
 }
@@ -196,6 +215,9 @@ static inline const VCEnt *vc_get(int i)
 		unsigned int xy, z;
 		vc_proj(&s_vcSrc[i], &xy, &z, 0);
 		e->xy = xy; e->z = (unsigned short)z; e->gen = s_vcCur;
+#ifdef D2_SUBPIXEL
+		e->xyq = s_vcQ;
+#endif
 	}
 	return e;
 }
@@ -208,6 +230,9 @@ static inline const VCEnt *vc_get_lit(int i)
 		unsigned int xy, z;
 		vc_proj(&s_vcSrc[i], &xy, &z, s_vcCam[i]);
 		e->xy = xy; e->z = (unsigned short)z; e->gen = s_vcCur;
+#ifdef D2_SUBPIXEL
+		e->xyq = s_vcQ;
+#endif
 	}
 	return e;
 }
@@ -280,6 +305,19 @@ static int ground_packet(POLY_FT4 *prim, _pct *pc,
 #endif
 }
 
+// quad do mundo com perspectiva; com D2_SUBPIXEL, vertices em 1/4 de pixel (codigo 0xB5) em vez de inteiros do PS1
+static inline int ground_packetq(POLY_FT4 *prim, _pct *pc, const VCEnt *A, const VCEnt *B, const VCEnt *C, const VCEnt *D)
+{
+	const int bytes = ground_packet(prim, pc, A->z, B->z, C->z, D->z);
+#ifdef D2_SUBPIXEL
+	if (bytes != (int)sizeof(POLY_FT4))
+	{
+		setcode(prim, D2_GROUNDQ_CODE);
+		d2_st_ss(&prim->x0, A->xyq); d2_st_ss(&prim->x1, B->xyq); d2_st_ss(&prim->x2, C->xyq); d2_st_ss(&prim->x3, D->xyq);
+	}
+#endif
+	return bytes;
+}
 // ---------------------------------------------------------------- Tile1x1 (chao, calcadas, agua)
 void Tile1x1(MODEL *model)
 {
@@ -324,7 +362,7 @@ void Tile1x1(MODEL *model)
 			*(ushort *)&prims->u2 = *(ushort *)&polys->uv3;
 			*(ushort *)&prims->u3 = *(ushort *)&polys->uv2;
 
-            const int bytes = ground_packet(prims, &plotContext, A->z, B->z, C->z, D->z);
+            const int bytes = ground_packetq(prims, &plotContext, A, B, C, D);
 			addPrim(plotContext.ot + (Z >> 1) + ofse, prims);
 			plotContext.primptr += bytes;
 		}
@@ -681,8 +719,13 @@ void PlotBuildingModel(MODEL *model, int rot, _pct *pc)
 			*(ushort *)&prims->u2 = uv3;
 			*(ushort *)&prims->u3 = uv2;
 
+			#ifdef D2_WORLD_PERSP
+			const int wb_ = ground_packetq(prims, pc, A, B, C, D);
+			#else
+			const int wb_ = sizeof(POLY_FT4);
+			#endif
 			addPrim(pc->ot + (Z >> 1), prims);
-			pc->primptr += sizeof(POLY_FT4);
+			pc->primptr += wb_;
 		}
 		polys = (PL_POLYFT4 *)((char *)polys + pc->polySizes[ptype]);
 	}
@@ -772,8 +815,13 @@ void PlotBuildingModelSubdivNxN(MODEL *model, int rot, _pct *pc, int n)
 				*(ushort *)&prims->u2 = uv3;
 				*(ushort *)&prims->u3 = uv2;
 
+				#ifdef D2_WORLD_PERSP
+				const int wb_ = ground_packetq(prims, pc, A, B, C, D);
+				#else
+				const int wb_ = sizeof(POLY_FT4);
+				#endif
 				addPrim(pc->ot + (Z >> 1), prims);
-				pc->primptr += sizeof(POLY_FT4);
+				pc->primptr += wb_;
 			}
 			else
 			{
@@ -897,8 +945,13 @@ void PlotModelSubdivNxN(MODEL *model, int rot, _pct *pc, int n)
 				*(ushort *)&prims->u1 = uv1;
 				*(ushort *)&prims->u2 = uv3;
 				*(ushort *)&prims->u3 = uv2;
+				#ifdef D2_WORLD_PERSP
+				const int wb_ = ground_packetq(prims, pc, A, B, C, D);
+				#else
+				const int wb_ = sizeof(POLY_FT4);
+				#endif
 				addPrim(pc->ot + (Z >> 1), prims);
-				pc->primptr += sizeof(POLY_FT4);
+				pc->primptr += wb_;
 			}
 			else
 			{

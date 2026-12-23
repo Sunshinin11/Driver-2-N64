@@ -2326,7 +2326,7 @@ static bool rsp_gt3(const short *xs, const short *ys, const unsigned char *us, c
     s_texTriCount++;
     return true;
 }
-static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *depth, int ofx, int ofy)
+static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *depth, int ofx, int ofy, bool q = false)
 {
     if (s_texFormat != TF_4_BIT)
         return false;
@@ -2346,7 +2346,8 @@ static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *dep
     if (__builtin_expect(s_ctxSx16 == 65536 && s_ctxSy16 == 65536, 1))
     {   // escala 1 (o caso normal): conta inteira exata, sem float (floor((x+ofx)*4) == (x+ofx)<<2)
         int l, r, t, b;
-        for (int i = 0; i < 4; ++i) { X4[i] = (x[i] + ofx) << 2; Y4[i] = (y[i] + ofy) << 2; }
+        if (q) { for (int i = 0; i < 4; ++i) { X4[i] = x[i] + (ofx << 2); Y4[i] = y[i] + (ofy << 2); } }   // D2_SUBPIXEL: x,y ja em 1/4 de pixel
+        else for (int i = 0; i < 4; ++i) { X4[i] = (x[i] + ofx) << 2; Y4[i] = (y[i] + ofy) << 2; }
         l = r = X4[0]; t = b = Y4[0];
         for (int i = 1; i < 4; ++i) {
             if (X4[i] < l) l = X4[i]; if (X4[i] > r) r = X4[i];
@@ -2358,10 +2359,11 @@ static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *dep
     else
     {
         const float sx = s_ctxSx16 * (1.0f / 65536), sy = s_ctxSy16 * (1.0f / 65536);
-        float left = (x[0] + ofx) * sx, right = left;
-        float top = (y[0] + ofy) * sy, bottom = top;
+        const float qs = q ? 0.25f : 1.0f;   // D2_SUBPIXEL: x,y em 1/4 de pixel
+        float left = (x[0] * qs + ofx) * sx, right = left;
+        float top = (y[0] * qs + ofy) * sy, bottom = top;
         for (int i = 1; i < 4; ++i) {
-            const float px = (x[i] + ofx) * sx, py = (y[i] + ofy) * sy;
+            const float px = (x[i] * qs + ofx) * sx, py = (y[i] * qs + ofy) * sy;
             if (px < left) left = px;
             if (px > right) right = px;
             if (py < top) top = py;
@@ -2370,7 +2372,7 @@ static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *dep
         if (right * 4 < s_ctxCx0 || left * 4 >= s_ctxCx1 ||
             bottom * 4 < s_ctxCy0 || top * 4 >= s_ctxCy1)
             return true;
-        for (int i = 0; i < 4; ++i) { X4[i] = fl4((x[i] + ofx) * sx); Y4[i] = fl4((y[i] + ofy) * sy); }
+        for (int i = 0; i < 4; ++i) { X4[i] = fl4((x[i] * qs + ofx) * sx); Y4[i] = fl4((y[i] * qs + ofy) * sy); }
     }
 
     const int width = umax - umin + 1, height = vmax - vmin + 1;
@@ -2381,7 +2383,7 @@ static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *dep
     if (!s_perspOn) { rdpq_mode_persp(true); s_perspOn = true; }   // fica ligado entre quads de chao seguidos
     __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
 #ifdef D2_GROUND_RSP
-    if (__builtin_expect(s_d2gpuOvl && s_ctxSx16 == 65536 && s_ctxSy16 == 65536, 1))
+    if (__builtin_expect(!q && s_d2gpuOvl && s_ctxSx16 == 65536 && s_ctxSy16 == 65536, 1))
     {   // o RSP monta os 4 vertices e os 2 triangulos (D2G_Cmd_GroundQuad): um comando de 13 palavras no overlay do jogo,
         // em vez de 6x TRIANGLE_DATA + 2x TRIANGLE no overlay do rdpq. Opcional: medido sem ganho (-0,7%, ruido de layout)
         // e a imagem nao fica bit a bit igual ao caminho do rdpq; fica para quando a projecao tambem for para o RSP.
@@ -2475,7 +2477,7 @@ static __attribute__((noinline, cold)) int d2_ft4_cpu(POLY_FT4 *p)
     tri_core(&q[1], &q[3], &q[2], p->tpage, p->clut);
     return 9;
 }
-static int d2_native_ft4_inner(POLY_FT4 *p, const unsigned short *depth)
+static int d2_native_ft4_inner(POLY_FT4 *p, const unsigned short *depth, bool q = false)
 {
     if (!activeDrawEnv.dfe || !s_scene) return 9;
     if (!ensure_slots()) return 9;
@@ -2487,7 +2489,15 @@ static int d2_native_ft4_inner(POLY_FT4 *p, const unsigned short *depth)
     const int ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
 
     s_ft4Total++;
-    if (depth && draw_ground_perspective(p, depth, ofx, ofy)) return 9;
+    if (depth && draw_ground_perspective(p, depth, ofx, ofy, q)) return 9;
+    POLY_FT4 pint;
+    if (__builtin_expect(q, 0))
+    {   // D2_SUBPIXEL: quad que nao seguiu pelo caminho com perspectiva volta para coordenadas inteiras do PS1
+        pint = *p;
+        pint.x0 = (p->x0 + 2) >> 2; pint.y0 = (p->y0 + 2) >> 2; pint.x1 = (p->x1 + 2) >> 2; pint.y1 = (p->y1 + 2) >> 2;
+        pint.x2 = (p->x2 + 2) >> 2; pint.y2 = (p->y2 + 2) >> 2; pint.x3 = (p->x3 + 2) >> 2; pint.y3 = (p->y3 + 2) >> 2;
+        p = &pint;
+    }
     if (__builtin_expect(s_perspOn, 0)) persp_off();     // quad de chao que nao coube na janela: segue pelo caminho sem perspectiva
     {
         const short xs[4] = { p->x0, p->x1, p->x2, p->x3 }, ys[4] = { p->y0, p->y1, p->y2, p->y3 };
@@ -2626,11 +2636,11 @@ static __attribute__((noinline)) void persp_off(void)
 { rdpq_mode_persp(false); s_perspOn = false; s_batchKey = -1; }
 extern "C" int d2_native_dispatch(P_TAG *tag)
 {
-    if (__builtin_expect(s_perspOn, 0) && !(tag->code == D2_GROUND_CODE && getlen(tag) == D2_GROUND_WORDS)) persp_off();
+    if (__builtin_expect(s_perspOn, 0) && !((tag->code == D2_GROUND_CODE || tag->code == D2_GROUNDQ_CODE) && getlen(tag) == D2_GROUND_WORDS)) persp_off();
     if (__builtin_expect(tag->code == 0xB3 || tag->code == 0x2C, 1)) { s_nFt4++; return d2_native_ft4((POLY_FT4*)tag); }
-    if (tag->code == D2_GROUND_CODE && getlen(tag) == D2_GROUND_WORDS) {
+    if ((tag->code == D2_GROUND_CODE || tag->code == D2_GROUNDQ_CODE) && getlen(tag) == D2_GROUND_WORDS) {
         D2GroundQuad *quad = (D2GroundQuad *)tag;
-        d2_native_ft4_inner(&quad->prim, quad->depth);
+        d2_native_ft4_inner(&quad->prim, quad->depth, tag->code == D2_GROUNDQ_CODE);
         s_nGround++;
         return D2_GROUND_WORDS;
     }
