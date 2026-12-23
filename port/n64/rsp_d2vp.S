@@ -27,7 +27,7 @@ VP_CONST:
     .half 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000
     .half 0x4000, 0x4000, 0x4000, 0x4000, 0x4000, 0x4000, 0x4000, 0x4000
     .half 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF
-    .half 0xFC00, 0x03FF, 0, 0, 0, 0, 0, 0
+    .half 0xFC00, 0x03FF, 0xF000, 0x0FFF, 0, 0, 0, 0
     .half 1, 2, 4, 8, 16, 32, 64, 128
     .half 256, 512, 1024, 2048, 4096, 8192, 16384, 32768
 
@@ -35,7 +35,15 @@ VP_CONST:
     .align 4
 VP_IN:      .ds.b 64 * 8 + 16
     .align 4
+#ifdef D2_SUBPIXEL
+VP_OUT:     .ds.b 64 * 16
+#define VSTR 16
+#define VSH  4
+#else
 VP_OUT:     .ds.b 64 * 8
+#define VSTR 8
+#define VSH  3
+#endif
 
 #define vONE   $v01
 #define vK8000 $v02
@@ -256,15 +264,84 @@ VP_Group:
     vmadh vT, vONE, vP.e2
     vmadm vT, vIR1, vQ
     vmadh vSX, vIR1, vQi
+#ifdef D2_SUBPIXEL
+    vsar vDx, COP2_ACC_LO               # bits 15..0 do acumulador: os 2 bits fracionarios sao os 2 de cima
+#endif
     vmudn vT, vB, vONE
     vmadh vT, vONE, vP.e4
     vmadm vT, vIR2, vQ
     vmadh vSY, vIR2, vQi
+#ifdef D2_SUBPIXEL
+    vsar vRx, COP2_ACC_LO
+    # xyq = clamp(S >> 14, -0x1000, 0xfff) = clamp(4*(S >> 16) + ((S & 0xffff) >> 14))
+    vmudl vDx, vDx, vPOWL.e2            # (lo * 4) >> 16 = lo >> 14
+    vmudl vRx, vRx, vPOWL.e2
+    vadd vD, vSX, vSX
+    vadd vD, vD, vD
+    vadd vD, vD, vDx
+    vadd vRem, vSY, vSY
+    vadd vRem, vRem, vRem
+    vadd vRem, vRem, vRx
+    vlt vD, vD, vKLIM.e3
+    vge vD, vD, vKLIM.e2
+    vlt vRem, vRem, vKLIM.e3
+    vge vRem, vRem, vKLIM.e2
+#endif
     vlt vSX, vSX, vKLIM.e1
     vge vSX, vSX, vKLIM.e0
     vlt vSY, vSY, vKLIM.e1
     vge vSY, vSY, vKLIM.e0
 
+#ifdef D2_SUBPIXEL
+    ssv vSY.e0, 0x00,s1
+    ssv vSX.e0, 0x02,s1
+    ssv vS.e0,  0x04,s1
+    sh t8, 0x06(s1)
+    ssv vRem.e0, 0x08,s1
+    ssv vD.e0, 0x0A,s1
+    ssv vSY.e1, 0x10,s1
+    ssv vSX.e1, 0x12,s1
+    ssv vS.e1,  0x14,s1
+    sh t8, 0x16(s1)
+    ssv vRem.e1, 0x18,s1
+    ssv vD.e1, 0x1A,s1
+    ssv vSY.e2, 0x20,s1
+    ssv vSX.e2, 0x22,s1
+    ssv vS.e2,  0x24,s1
+    sh t8, 0x26(s1)
+    ssv vRem.e2, 0x28,s1
+    ssv vD.e2, 0x2A,s1
+    ssv vSY.e3, 0x30,s1
+    ssv vSX.e3, 0x32,s1
+    ssv vS.e3,  0x34,s1
+    sh t8, 0x36(s1)
+    ssv vRem.e3, 0x38,s1
+    ssv vD.e3, 0x3A,s1
+    ssv vSY.e4, 0x40,s1
+    ssv vSX.e4, 0x42,s1
+    ssv vS.e4,  0x44,s1
+    sh t8, 0x46(s1)
+    ssv vRem.e4, 0x48,s1
+    ssv vD.e4, 0x4A,s1
+    ssv vSY.e5, 0x50,s1
+    ssv vSX.e5, 0x52,s1
+    ssv vS.e5,  0x54,s1
+    sh t8, 0x56(s1)
+    ssv vRem.e5, 0x58,s1
+    ssv vD.e5, 0x5A,s1
+    ssv vSY.e6, 0x60,s1
+    ssv vSX.e6, 0x62,s1
+    ssv vS.e6,  0x64,s1
+    sh t8, 0x66(s1)
+    ssv vRem.e6, 0x68,s1
+    ssv vD.e6, 0x6A,s1
+    ssv vSY.e7, 0x70,s1
+    ssv vSX.e7, 0x72,s1
+    ssv vS.e7,  0x74,s1
+    sh t8, 0x76(s1)
+    ssv vRem.e7, 0x78,s1
+    ssv vD.e7, 0x7A,s1
+#else
     ssv vSY.e0, 0x00,s1
     ssv vSX.e0, 0x02,s1
     ssv vS.e0,  0x04,s1
@@ -297,9 +374,10 @@ VP_Group:
     ssv vSX.e7, 0x3A,s1
     ssv vS.e7,  0x3C,s1
     sh t8, 0x3E(s1)
+#endif
 
     addiu s2, s2, 0x40
-    addiu s1, s1, 0x40
+    addiu s1, s1, 0x40 * (VSTR / 8)
     addiu t3, t3, -8
     bgtz t3, VP_Group
     nop
@@ -307,11 +385,12 @@ VP_Group:
     # devolve os n vertices projetados
     move s0, s7
     li s4, %lo(VP_OUT)
-    sll t0, s3, 3
+    sll t0, s3, VSH
     jal DMAOut
     addiu t0, t0, -1
     sll t0, s3, 3
     addu s6, s6, t0
+    sll t0, s3, VSH
     addu s7, s7, t0
     j VP_Chunk
     subu s5, s5, s3

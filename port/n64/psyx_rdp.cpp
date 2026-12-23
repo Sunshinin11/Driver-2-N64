@@ -152,6 +152,7 @@ enum {
     D2G_CMD_SET_ALPHA      = 10,
     D2G_CMD_GROUND_QUAD    = 11,
     D2G_CMD_LOAD_TLUT      = 12,
+    D2G_CMD_POLY_GT3P      = 13,
 };
 
 static void rdp_init_once(void)
@@ -869,7 +870,7 @@ static TexSlot s_winTag;
 #ifndef D2_WINALIGN
 #define D2_WINALIGN 16
 #endif
-static unsigned int s_tkGround, s_tkFt4, s_tkDirect, s_nGround, s_nFt4, s_nDirect;
+static unsigned int s_tkGround, s_tkFt4, s_tkDirect, s_nGround, s_nFt4, s_nDirect, s_nCarQ;
 static unsigned int s_dbgMissPage, s_dbgMissRange, s_dbgBigW, s_dbgBigH;
 static bool upload_pal(int clut);
 
@@ -1421,8 +1422,8 @@ void PsyX_EndScene(void)
             { struct mallinfo mi = mallinfo(); static int minFree = 0x7FFFFFFF; int fr = (int)(0x800000 - mi.uordblks); if (fr < minFree) minFree = fr; debugf("[heap] usado=%d livre_aprox=%d menor_livre=%d quadros=%d\n", (int)mi.uordblks, fr, minFree, d2_rdp_frames); }
 #endif
             debugf("[janela] missPagina=%u missFaixa=%u w>32=%u h>32=%u (por quadro)\n", s_dbgMissPage / 300, s_dbgMissRange / 300, s_dbgBigW / 300, s_dbgBigH / 300); s_dbgMissPage = s_dbgMissRange = s_dbgBigW = s_dbgBigH = 0;
-            debugf("[prims] chao n=%u tk=%u | ft4 n=%u tk=%u | direto n=%u tk=%u (por quadro; tk=ticks)\n", s_nGround / 300, s_tkGround / 300, s_nFt4 / 300, s_tkFt4 / 300, s_nDirect / 300, s_tkDirect / 300);
-            s_tkGround = s_tkFt4 = s_tkDirect = s_nGround = s_nFt4 = s_nDirect = 0;
+            debugf("[prims] chao n=%u tk=%u | ft4 n=%u tk=%u | direto n=%u tk=%u carro-persp n=%u (por quadro; tk=ticks)\n", s_nGround / 300, s_tkGround / 300, s_nFt4 / 300, s_tkFt4 / 300, s_nDirect / 300, s_tkDirect / 300, s_nCarQ / 300);
+            s_tkGround = s_tkFt4 = s_tkDirect = s_nGround = s_nFt4 = s_nDirect = s_nCarQ = 0;
             d2_lpk_report();
             debugf("[custo] carros=%u predios=%u tiles=%u ticks/quadro\n", d2_tk_cars / 300, d2_tk_blds / 300, d2_tk_tiles / 300); d2_tk_cars = d2_tk_blds = d2_tk_tiles = 0;
             memset(hist, 0, sizeof hist); n = slow = jitter = 0;
@@ -2326,6 +2327,58 @@ static bool rsp_gt3(const short *xs, const short *ys, const unsigned char *us, c
     s_texTriCount++;
     return true;
 }
+// triangulo gouraud de carro com perspectiva e vertices em 1/4 de pixel (D2_CAR_PERSP), montado pelo RSP (D2G_Cmd_PolyGT3P)
+static bool rsp_gt3p(const D2CarGT3 *q, int ofx, int ofy)
+{
+    const POLY_GT3 *p = &q->prim;
+    if (!s_d2gpuOvl || s_texFormat != TF_4_BIT || s_ctxSx16 != 65536 || s_ctxSy16 != 65536) return false;
+    const short xs[3] = { p->x0, p->x1, p->x2 }, ys[3] = { p->y0, p->y1, p->y2 };
+    const unsigned char us[3] = { p->u0, p->u1, p->u2 }, vs[3] = { p->v0, p->v1, p->v2 };
+    short minx = xs[0], maxx = xs[0], miny = ys[0], maxy = ys[0];
+    int umin = us[0], umax = us[0], vmin = vs[0], vmax = vs[0];
+    for (int i = 1; i < 3; i++)
+    {
+        if (xs[i] < minx) minx = xs[i]; if (xs[i] > maxx) maxx = xs[i];
+        if (ys[i] < miny) miny = ys[i]; if (ys[i] > maxy) maxy = ys[i];
+        if (us[i] < umin) umin = us[i]; if (us[i] > umax) umax = us[i];
+        if (vs[i] < vmin) vmin = vs[i]; if (vs[i] > vmax) vmax = vs[i];
+    }
+    const int sx0 = minx + (ofx << 2), sx1 = maxx + (ofx << 2), sy0 = miny + (ofy << 2), sy1 = maxy + (ofy << 2);
+    if (sx1 < s_ctxCx0 || sx0 >= s_ctxCx1 || sy1 < s_ctxCy0 || sy0 >= s_ctxCy1) return true;
+    if (sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095 || sx1 - sx0 > 16000 || sy1 - sy0 > 16000) return false;
+    const int uw = (umax > umin) ? (umax - umin) : 1, vh = (vmax > vmin) ? (vmax - vmin) : 1;
+    if (uw > 64 || vh > 64 || !upload_win((p->tpage & 15) * 64, ((p->tpage >> 4) & 1) * 256, p->clut, umin, vmin, uw, vh)) return false;
+    if (s_rspOfx != ofx || s_rspOfy != ofy)
+    {
+        s_rspOfx = ofx; s_rspOfy = ofy;
+        track_ovl_switch(s_d2gpuOvl);
+        rspq_write(s_d2gpuOvl, D2G_CMD_SET_OFFSET, 0, ((uint32_t)(int16_t)ofx << 16) | ((uint32_t)(int16_t)ofy & 0xFFFF));
+    }
+    if (s_rspTexOu != s_upOu || s_rspTexOv != s_upOv)
+    {
+        s_rspTexOu = s_upOu; s_rspTexOv = s_upOv;
+        track_ovl_switch(s_d2gpuOvl);
+        rspq_write(s_d2gpuOvl, D2G_CMD_SET_TEX_ORIGIN, 0, ((uint32_t)(uint16_t)s_upOu << 16) | ((uint32_t)(uint16_t)s_upOv & 0xFFFF));
+    }
+    if (!s_perspOn) { rdpq_mode_persp(true); s_perspOn = true; }
+    __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
+    s_tmemDirty = false;
+    const uint32_t col0 = ((uint32_t)s_shadeLut[p->r0] << 16) | ((uint32_t)s_shadeLut[p->g0] << 8) | s_shadeLut[p->b0];
+    const uint32_t col1 = ((uint32_t)s_shadeLut[p->r1] << 16) | ((uint32_t)s_shadeLut[p->g1] << 8) | s_shadeLut[p->b1];
+    const uint32_t col2 = ((uint32_t)s_shadeLut[p->r2] << 16) | ((uint32_t)s_shadeLut[p->g2] << 8) | s_shadeLut[p->b2];
+    uint32_t iw[3];
+    for (int i = 0; i < 3; ++i) { const unsigned d = q->depth[i] ? q->depth[i] : 1u; iw[i] = 65536u / d; }
+    track_ovl_switch(s_d2gpuOvl);
+    rspq_write(s_d2gpuOvl, D2G_CMD_POLY_GT3P, col0,
+               ((uint32_t)(uint16_t)xs[0] << 16) | (uint16_t)ys[0], ((uint32_t)(uint16_t)xs[1] << 16) | (uint16_t)ys[1], ((uint32_t)(uint16_t)xs[2] << 16) | (uint16_t)ys[2],
+               ((uint32_t)us[0] << 24) | ((uint32_t)vs[0] << 16) | ((uint32_t)us[1] << 8) | vs[1], ((uint32_t)us[2] << 24) | ((uint32_t)vs[2] << 16),
+               col1, col2, iw[0], iw[1], iw[2], ((uint32_t)q->depth[0] << 16) | q->depth[1], (uint32_t)q->depth[2] << 16);
+    d2_drawn();
+    s_rspFT4Count++;
+    s_triCount++;
+    s_texTriCount++;
+    return true;
+}
 static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *depth, int ofx, int ofy, bool q = false)
 {
     if (s_texFormat != TF_4_BIT)
@@ -2632,10 +2685,34 @@ int d2_native_vram_packet(P_TAG *tag)
     }
     return 0;
 }
+extern "C" int d2_native_dispatch(P_TAG *tag);
+// pacote de triangulo de carro com perspectiva (0xB6): mesmo preambulo do caminho rapido do GT3 (0x34)
+static __attribute__((noinline)) int d2_car_persp_draw(D2CarGT3 *q)
+{
+    POLY_GT3 *p = &q->prim;
+    const int tpage = p->tpage;
+    activeDrawEnv.tpage = tpage;
+    if (__builtin_expect(activeDrawEnv.dfe && s_scene && ensure_slots(), 1))
+    {
+        check_clip_fast();
+        s_texFormat = (TexFormat)((tpage >> 7) & 3);
+        begin_batch(s_texFormat != TF_32_BIT_RGBA, BM_NONE);
+        s_dCnt++;
+        const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+        if (s_texFormat != TF_32_BIT_RGBA && rsp_gt3p(q, ofx, ofy)) { s_nCarQ++; return D2_GROUND_WORDS; }
+    }
+    // sem caminho com perspectiva (textura que nao e de 4 bits, janela grande, etc.): volta para os inteiros do PS1
+    p->x0 >>= 2; p->y0 >>= 2; p->x1 >>= 2; p->y1 >>= 2; p->x2 >>= 2; p->y2 >>= 2;
+    p->code = 0x34;
+    persp_off();
+    d2_native_dispatch((P_TAG *)p);
+    return D2_GROUND_WORDS;
+}
 static __attribute__((noinline)) void persp_off(void)
 { rdpq_mode_persp(false); s_perspOn = false; s_batchKey = -1; }
 extern "C" int d2_native_dispatch(P_TAG *tag)
 {
+    if (__builtin_expect(tag->code == D2_CARQ_CODE, 0) && getlen(tag) == D2_GROUND_WORDS) return d2_car_persp_draw((D2CarGT3 *)tag);
     if (__builtin_expect(s_perspOn, 0) && !((tag->code == D2_GROUND_CODE || tag->code == D2_GROUNDQ_CODE) && getlen(tag) == D2_GROUND_WORDS)) persp_off();
     if (__builtin_expect(tag->code == 0xB3 || tag->code == 0x2C, 1)) { s_nFt4++; return d2_native_ft4((POLY_FT4*)tag); }
     if ((tag->code == D2_GROUND_CODE || tag->code == D2_GROUNDQ_CODE) && getlen(tag) == D2_GROUND_WORDS) {

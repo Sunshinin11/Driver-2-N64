@@ -16,6 +16,7 @@
         RSPQ_DefineCommand D2G_Cmd_SetAlpha,     8   # 10
         RSPQ_DefineCommand D2G_Cmd_GroundQuad,   52  # 11
         RSPQ_DefineCommand D2G_Cmd_LoadTlut,     8   # 12
+        RSPQ_DefineCommand D2G_Cmd_PolyGT3P,     52  # 13
     RSPQ_EndOverlayHeader
 
     RSPQ_BeginSavedState
@@ -643,6 +644,88 @@ D2G_Cmd_PolyGT3:
     jal D2G_PutST
     srl a0, t4, 16
     addiu s4, s4, -0x40
+    j D2G_SendTri
+    li s7, 0x0E00
+    .endfunc
+
+
+    #############################################################
+    # D2G_PutXYQ: a0 = (xq << 16) | (yq & 0xFFFF), em 1/4 de pixel -> XY s13.2 com o offset (t1 = ofx * 4, t2 = ofy * 4)
+    #############################################################
+    .func D2G_PutXYQ
+D2G_PutXYQ:
+    sra t8, a0, 16
+    add t8, t8, t1
+    sll t8, t8, 16
+    sll t9, a0, 16
+    sra t9, t9, 16
+    add t9, t9, t2
+    andi t9, t9, 0xFFFF
+    or t8, t8, t9
+    jr ra
+    sw t8, 0x00(s4)
+    .endfunc
+
+    #############################################################
+    # D2G_Cmd_PolyGT3P (Command 13, size 52): triangulo texturizado gouraud COM PERSPECTIVA e vertices em 1/4 de pixel
+    # (carros, D2_CAR_PERSP). a0: [CMD][cor0]; a1..a3: XY 0..2 em 1/4 de pixel; w4: uv01; w5: u2 v2; w6: cor1; w7: cor2;
+    # w8..w10: 1/W (65536/profundidade) dos vertices; w11: (prof0 << 16) | prof1; w12: prof2 << 16
+    #############################################################
+    .func D2G_Cmd_PolyGT3P
+D2G_Cmd_PolyGT3P:
+    lw t5, CMD_ADDR(16, 52)
+    lw t4, CMD_ADDR(20, 52)
+    lw t6, CMD_ADDR(24, 52)
+    lw v1, CMD_ADDR(28, 52)
+    sll t0, a0, 8
+    ori t0, t0, 0xFF
+    sll t6, t6, 8
+    ori t6, t6, 0xFF
+    sll v1, v1, 8
+    ori v1, v1, 0xFF
+    lh t1, %lo(D2G_OFX)
+    lh t2, %lo(D2G_OFY)
+    sll t1, t1, 2
+    sll t2, t2, 2
+    lh s5, %lo(D2G_TEX_OU)
+    lh s6, %lo(D2G_TEX_OV)
+    li s4, %lo(D2G_VTX_GROUND)
+    sw t0, 0x08(s4)
+    sw t6, 0x28(s4)
+    sw v1, 0x48(s4)
+    jal D2G_PutXYQ
+    move a0, a1
+    jal D2G_PutST
+    srl a0, t5, 16
+    addiu s4, s4, 0x20
+    jal D2G_PutXYQ
+    move a0, a2
+    jal D2G_PutST
+    andi a0, t5, 0xFFFF
+    addiu s4, s4, 0x20
+    jal D2G_PutXYQ
+    move a0, a3
+    jal D2G_PutST
+    srl a0, t4, 16
+    addiu s4, s4, -0x40
+    addiu t5, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 32 - 52    # 1/W do vertice 0
+    addiu t3, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 44 - 52    # profundidade do vertice 0
+    move t6, s4
+    addiu t4, s4, 0x60
+1:  lw t8, 0(t5)
+    lhu t9, 0(t3)
+    sw t8, 0x14(t6)
+    bnez t9, 2f
+    sll t8, t9, 16
+    lui t8, 1                   # d = 0 -> W = 1 << 16
+2:  bgez t8, 3f
+    nop
+    li t8, 0x7FFFFFFF
+3:  sw t8, 0x10(t6)
+    addiu t5, t5, 4
+    addiu t6, t6, 0x20
+    bne t6, t4, 1b
+    addiu t3, t3, 2
     j D2G_SendTri
     li s7, 0x0E00
     .endfunc

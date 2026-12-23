@@ -49,6 +49,7 @@ OBJS += $(BUILD_DIR)/port/n64/rsp_d2vp.o $(OBJ_DIR)/port/n64/d2_rspproj.o
 # A1: microcodigo com sync seletivo so quando pedido (-DD2_SYNC_SELETIVO em D2_EXTRA)
 $(BUILD_DIR)/port/n64/rsp_d2gpu.o: RSPASFLAGS += $(filter -DD2_SYNC_SELETIVO,$(D2_EXTRA))
 OBJS += $(BUILD_DIR)/port/n64/rsp_d2gpu.o
+$(BUILD_DIR)/port/n64/rsp_d2vp.o: RSPASFLAGS += $(filter -DD2_SUBPIXEL,$(D2_EXTRA))
 
 D2_T3D_WORLD ?= 0
 ifeq ($(D2_T3D_WORLD),1)

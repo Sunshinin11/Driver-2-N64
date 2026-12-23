@@ -24,15 +24,9 @@ extern int combointensity;
 // ---------------------------------------------------------------- cache de projecao (indices de vertice de modelo sao u_char)
 // uma entrada de 8 bytes por vertice (um acesso de cache de dados): SXY empacotado (x baixo, y alto), SZ e a geracao
 #ifdef D2_SUBPIXEL
-#undef D2_RSP_PROJ      // o RSP projeta so em pixels inteiros; com sub-pixel a projecao fica na CPU
-struct VCEnt { unsigned int xy; unsigned short z, gen; unsigned int xyq; };   // xyq: x,y em 1/4 de pixel (s13.2), mesma conta de xy sem o truncamento
+// 16 bytes (uma linha de cache): o RSP (rsp_d2vp.S com -DD2_SUBPIXEL) tambem produz xyq, bit a bit igual a vc_proj
+struct VCEnt { unsigned int xy; unsigned short z, gen; unsigned int xyq; unsigned int pad; };   // xyq: x,y em 1/4 de pixel (s13.2), mesma conta de xy sem o truncamento
 static unsigned int s_vcQ;
-extern "C" {   // sem projecao no RSP: o motor chama estas funcoes, que nao fazem nada
-void d2_vp_begin(void) {}
-void d2_vp_add(const void *, int, const void *, const int *) {}
-void d2_vp_kick(void) {}
-void d2_vp_use(int) {}
-}
 #else
 struct VCEnt { unsigned int xy; unsigned short z, gen; };
 #endif
@@ -57,7 +51,7 @@ extern "C" void d2_rspvp_wait(int g);
 extern "C" void d2_rspvp_wb(const void *p, int bytes);
 extern "C" void d2_rspvp_inv(void *p, int bytes);
 enum { VP_MAXS = 96, VP_MAXV = 6144, VP_TAG = 0x8000 };
-struct VPSlot { const SVECTOR *src; const VCEnt *out; int tr[3]; short rot[9]; };
+struct VPSlot { const SVECTOR *src; const VCEnt *out; int tr[3]; short rot[9]; int n; };
 static VPSlot s_vp[VP_MAXS];
 static VCEnt s_vpOut[VP_MAXV] __attribute__((aligned(16)));
 static int s_vpN, s_vpPos, s_vpUsed, s_vpOfx, s_vpOfy;
@@ -68,6 +62,11 @@ static int s_vpGrpEnd[4], s_vpGrps, s_vpGrpSynced;   // fim (em pedidos) de cada
 #include <cop0.h>
 extern "C" void debugf(const char *fmt, ...);
 static unsigned s_vpHit, s_vpMiss, s_vpFrames, s_vpVerts; static unsigned long long s_vpWait;
+#endif
+#ifdef D2_VP_CHECK
+extern "C" void debugf(const char *fmt, ...);
+static void vc_proj(const SVECTOR *v, unsigned int *xy, unsigned int *z, short *cam);
+static const VPSlot *s_vpChkSlot; static unsigned s_vpChkN, s_vpChkBad;
 #endif
 static inline int vp_abs(int a) { return a < 0 ? -a : a; }
 
@@ -109,12 +108,12 @@ extern "C" void d2_vp_add(const void *verts, int n, const void *mtx, const int *
 	}
 	for (int k = 0; k < 9; k++) sl.rot[k] = m[k];
 	VCEnt *out = &s_vpOut[s_vpUsed];
-	const int n2 = (n + 1) & ~1;           // cada predio comeca numa linha de cache propria
+	const int n2 = ((int)sizeof(VCEnt) == 8) ? ((n + 1) & ~1) : n;           // cada predio comeca numa linha de cache propria
 	s_vpUsed += n2;
 	d2_rspvp_wb(verts, n * 8);             // vertices do modelo: nada pendente no cache de dados
-	d2_rspvp_inv(out, n2 * 8);             // a CPU so le depois do RSP escrever
+	d2_rspvp_inv(out, n2 * (int)sizeof(VCEnt));             // a CPU so le depois do RSP escrever
 	d2_rspvp_cmd(verts, n, out, row);
-	sl.src = (const SVECTOR *)verts; sl.out = out;
+	sl.src = (const SVECTOR *)verts; sl.out = out; sl.n = n;
 	s_vpN++;
 #ifdef D2_RSP_PROJ_LOG
 	s_vpVerts += n;
@@ -151,6 +150,9 @@ static const VCEnt *vp_find(const SVECTOR *src)
 		}
 		if (k >= (s_vpGrps ? s_vpGrpEnd[s_vpGrps - 1] : 0)) return nullptr;   // (pedido fora de grupo enviado: nao acontece)
 		s_vpPos = k + 1;
+#ifdef D2_VP_CHECK
+		s_vpChkSlot = &sl;
+#endif
 		return sl.out;
 	}
 	return nullptr;
@@ -165,6 +167,19 @@ static inline void vc_begin(const SVECTOR *src)
 	if (__builtin_expect(s_vpOn, 0))
 	{
 		if (const VCEnt *b = vp_find(src)) { s_vcBase = (VCEnt *)b; s_vcCur = VP_TAG;
+#ifdef D2_VP_CHECK
+			for (int i = 0; i < s_vpChkSlot->n; i++)
+			{
+				unsigned int xy, z; vc_proj(&src[i], &xy, &z, 0); s_vpChkN++;
+#ifdef D2_SUBPIXEL
+				const unsigned int q = s_vcQ, bq = b[i].xyq;
+#else
+				const unsigned int q = 0, bq = 0;
+#endif
+				if (b[i].xy != xy || b[i].z != (unsigned short)z || bq != q) { if (s_vpChkBad++ < 6) debugf("[vpchk] v%d xy %08x/%08x z %04x/%04x q %08x/%08x\n", i, (unsigned)b[i].xy, xy, (unsigned)b[i].z, z, bq, q); }
+			}
+			{ static unsigned lastp; if (s_vpChkN - lastp >= 100000) { lastp = s_vpChkN; debugf("[vpchk] verts %u ruins %u\n", s_vpChkN, s_vpChkBad); } }
+#endif
 #ifdef D2_RSP_PROJ_LOG
 			s_vpHit++;
 #endif
@@ -240,9 +255,19 @@ static inline const VCEnt *vc_get_lit(int i)
 extern "C" void d2_vc_car_begin(const void *vlist) { vc_begin((const SVECTOR *)vlist); }
 static inline short vc_sx(unsigned int xy) { return (short)(xy & 0xffff); }
 static inline short vc_sy(unsigned int xy) { return (short)(xy >> 16); }
+#ifdef D2_CAR_PERSP
+#ifndef D2_SUBPIXEL
+#error D2_CAR_PERSP exige D2_SUBPIXEL
+#endif
+static const VCEnt *s_cqE[3];       // vertices do ultimo triangulo de carro projetado
+#define CQ_SET(A, B, C) (s_cqE[0] = (A), s_cqE[1] = (B), s_cqE[2] = (C))
+#else
+#define CQ_SET(A, B, C) ((void)0)
+#endif
 extern "C" void d2_vc_car_rtpt3(unsigned int ix)
 {
 	const VCEnt *A = vc_get(ix & 0xff), *B = vc_get((ix >> 8) & 0xff), *C = vc_get((ix >> 16) & 0xff);
+	CQ_SET(A, B, C);
 	d2xf.sz[0] = d2xf.sz[3]; d2xf.sz[1] = A->z; d2xf.sz[2] = B->z; d2xf.sz[3] = C->z;
 	d2xf.sx[0] = vc_sx(A->xy); d2xf.sy[0] = vc_sy(A->xy);
 	d2xf.sx[1] = vc_sx(B->xy); d2xf.sy[1] = vc_sy(B->xy);
@@ -271,9 +296,42 @@ extern "C" void d2_vc_car_b3(unsigned int ix, unsigned int *xy, int *nclip, int 
 {
 	const VCEnt *A = vc_get(ix & 0xff), *B = vc_get((ix >> 8) & 0xff), *C = vc_get((ix >> 16) & 0xff);
 	xy[0] = A->xy; xy[1] = B->xy; xy[2] = C->xy;
+	CQ_SET(A, B, C);
 	*nclip = vc_nclip(A->xy, B->xy, C->xy);
 	*otz = vc_avsz3(A->z, B->z, C->z);
 }
+#ifdef D2_CAR_PERSP
+// triangulos de carro: vertices em 1/4 de pixel e profundidade por vertice (pacote 0xB6, D2CarGT3); perto demais do plano da
+// camera (mesma regra do chao) o triangulo fica no pacote inteiro do PS1
+static inline bool cq_ok(void)
+{
+	const unsigned near = d2xf.h / 2 + 1;
+	return s_cqE[0]->z >= near && s_cqE[1]->z >= near && s_cqE[2]->z >= near;
+}
+static inline void cq_fill(D2CarGT3 *q)
+{
+	setcode(&q->prim, D2_CARQ_CODE); setlen(&q->prim, D2_GROUND_WORDS);
+	d2_st_ss(&q->prim.x0, s_cqE[0]->xyq); d2_st_ss(&q->prim.x1, s_cqE[1]->xyq); d2_st_ss(&q->prim.x2, s_cqE[2]->xyq);
+	q->depth[0] = s_cqE[0]->z; q->depth[1] = s_cqE[1]->z; q->depth[2] = s_cqE[2]->z; q->pad = 0;
+}
+extern "C" int d2_car_gt3q(void *prim, int sz)
+{
+	if (!cq_ok()) return sz;
+	cq_fill((D2CarGT3 *)prim);
+	return (int)sizeof(D2CarGT3);
+}
+extern "C" int d2_car_ft3q(void *prim, int sz)
+{
+	if (!cq_ok() || (((POLY_FT3 *)prim)->code & 2)) return sz;
+	const POLY_FT3 f = *(const POLY_FT3 *)prim;      // layout de 32 bytes -> o de GT3 (cor igual nos 3 vertices)
+	D2CarGT3 *q = (D2CarGT3 *)prim;
+	POLY_GT3 *g = &q->prim;
+	g->r0 = g->r1 = g->r2 = f.r0; g->g0 = g->g1 = g->g2 = f.g0; g->b0 = g->b1 = g->b2 = f.b0; g->p1 = g->p2 = 0;
+	g->u0 = f.u0; g->v0 = f.v0; g->clut = f.clut; g->u1 = f.u1; g->v1 = f.v1; g->tpage = f.tpage; g->u2 = f.u2; g->v2 = f.v2; g->pad2 = 0;
+	cq_fill(q);
+	return (int)sizeof(D2CarGT3);
+}
+#endif
 static inline void vc_campos(int i, SVECTOR *out) { out->vx = s_vcCam[i][0]; out->vy = s_vcCam[i][1]; out->vz = s_vcCam[i][2]; out->pad = 0; }
 
 // Pacote próprio do N64. Mantém o tamanho/layout compacto do FT4 para caber na

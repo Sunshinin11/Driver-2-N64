@@ -19,6 +19,13 @@ void d2_vc_car_begin(const void *vlist);      /* cache de projecao dos vertices 
 void d2_vc_car_rtpt3(unsigned int vindices);  /* SXY/SZ dos 3 vertices do triangulo, no lugar de LDV3+RTPT */
 extern unsigned int d2_car_xy[3];
 void d2_vc_car_b3(unsigned int vindices, unsigned int *xy, int *nclip, int *otz); /* B3: xy[3], NCLIP e OTZ direto */
+#ifdef D2_CAR_PERSP
+int d2_car_gt3q(void *prim, int sz);  /* triangulo do carro recem montado -> pacote 0xB6 (1/4 de pixel + perspectiva); devolve o tamanho usado */
+int d2_car_ft3q(void *prim, int sz);
+#else
+static inline int d2_car_gt3q(void *p, int sz) { (void)p; return sz; }
+static inline int d2_car_ft3q(void *p, int sz) { (void)p; return sz; }
+#endif
 void d2_vadpcm_set_current_song(int song);
 int d2_vadpcm_process_music(int num_samples, void *samps_ptr);
 int d2_vadpcm_process_lump(int dbank, int start_idx, int num_samples, void *samps_ptr);

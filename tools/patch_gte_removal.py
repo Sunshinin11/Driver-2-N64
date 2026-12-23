@@ -129,6 +129,14 @@ def register(P, R):
       r'(?:gte|d2x)_stsxy3\(&prim->x0, &prim->x1, &prim->x2\);\r?\n\r?\n\t\t\tsetPolyGT3\(prim\);',
       'prim->x0 = (short)d2_car_xy[0]; prim->y0 = (short)(d2_car_xy[0] >> 16); prim->x1 = (short)d2_car_xy[1]; prim->y1 = (short)(d2_car_xy[1] >> 16); prim->x2 = (short)d2_car_xy[2]; prim->y2 = (short)(d2_car_xy[2] >> 16);\n\n\t\t\tsetPolyGT3(prim);')
 
+    # D2-8b: triangulos de carro (GT3 e FT3) passam pelo gancho d2_car_gt3q/d2_car_ft3q; sem -DD2_CAR_PERSP os ganchos sao inline e nao mudam nada
+    R('Game/C/cars.c',
+      r'(setPolyGT3\(prim\);\r?\n\t\t\taddPrim\([^\n]*\);\r?\n\r?\n\t\t\t)prim\+\+;',
+      r'\1prim = (POLY_GT3 *)((char *)prim + d2_car_gt3q(prim, (int)sizeof(POLY_GT3)));')
+    R('Game/C/cars.c',
+      r'(setPolyFT3\(prim\);\r?\n\t\t\taddPrim\([^\n]*\);\r?\n\r?\n\t\t\t)prim\+\+;',
+      r'\1prim = (POLY_FT3 *)((char *)prim + d2_car_ft3q(prim, (int)sizeof(POLY_FT3)));')
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):
