@@ -155,6 +155,11 @@ enum {
     D2G_CMD_POLY_GT3P      = 13,
 };
 
+#ifdef D2_ZBUFFER
+// z-buffer opcional (-DD2_ZBUFFER): superficie de 320x240x16 (150 KB), anexada so na tela de jogo (os menus de 512x480 nao usam Z)
+static surface_t s_zbuf;
+static bool s_zOn;          // este quadro tem Z anexado
+#endif
 static void rdp_init_once(void)
 {
     if (s_rdpInit) return;
@@ -1372,7 +1377,13 @@ char PsyX_BeginScene(void)
     }
 #endif
     if (s_endStamp[d2_rdp_frames & 1] > s_doneCounter) s_doneCounter = s_endStamp[d2_rdp_frames & 1];   // o quadro de 2 EndScene atras ja foi exibido => RDP terminou
+#ifdef D2_ZBUFFER
+    if (!s_zbuf.buffer) s_zbuf = surface_alloc(FMT_RGBA16, 320, 240);
+    s_zOn = (s_fb->width == 320 && s_fb->height == 240);
+    rdpq_attach(s_fb, s_zOn ? &s_zbuf : NULL);
+#else
     rdpq_attach(s_fb, NULL);
+#endif
     rdpq_set_scissor(0, 0, SCREEN_W, SCREEN_H);
     s_scx0 = 0; s_scy0 = 0; s_scx1 = SCREEN_W; s_scy1 = SCREEN_H; s_clipKey[0] = -2; s_envDirty = true;
     s_busyPipe = 1; s_busyTmem = 1; s_busyTile = 0xFF;   // A1: conservador no comeco do quadro
@@ -1381,6 +1392,9 @@ char PsyX_BeginScene(void)
     rdpq_set_mode_fill(RGBA32(r, g, b, 255));
     rdpq_fill_rectangle(0, 0, SCREEN_W, SCREEN_H);
     d2_drawn();
+#ifdef D2_ZBUFFER
+    if (s_zOn) { rdpq_clear_z(0xFFFC); d2_drawn(); }
+#endif
     s_modeKey = -1;
     s_batchKey = -1;
     s_perspOn = false;
