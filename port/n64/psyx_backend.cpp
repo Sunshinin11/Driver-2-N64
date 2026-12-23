@@ -11,6 +11,7 @@
 #include "d2_vram.h"
 #include "C/xaplay.h"
 #include <libdragon.h>
+#include <malloc.h>
 #include <wav64.h>
 #include <string.h>
 #include <stdlib.h>
@@ -58,8 +59,22 @@ void PsyX_SetCursorRelative(int enable) { (void)enable; }
 #define VRAM_W 1024
 #define VRAM_H 512
 unsigned short d2_vramR[512 * 512] __attribute__((aligned(64)));
-unsigned short d2_vramLc[512 * 512] __attribute__((aligned(64)));
+unsigned short d2_vramLc[D2_LC_W * 512] __attribute__((aligned(64)));
+unsigned short *d2_vramFb;
+unsigned short *d2_fb_get(void)
+{
+    if (!d2_vramFb) { d2_vramFb = (unsigned short *)memalign(64, 320 * 512 * 2); memset(d2_vramFb, 0, 320 * 512 * 2); data_cache_hit_writeback_invalidate(d2_vramFb, 320 * 512 * 2); debugf("[vram] x<320 recebeu dado: area de framebuffer alocada (320 KB)\n"); }
+    return d2_vramFb;
+}
 
+#ifdef D2_FBTRIP
+extern "C" { int d2_fbtrip_n; } static int s_fbc[3], s_fbl[3];
+extern "C" void d2_fbtrip(const char *k, int x, int y, unsigned v)
+{
+    const int i = k[0] == 'R' ? 0 : k[0] == 'W' ? 1 : 2; s_fbc[i]++;
+    if (s_fbl[i] < 12 && (i == 1 || s_fbc[i] == 1 || (s_fbc[i] % 4096) == 0)) { s_fbl[i]++; debugf("FBTRIP %s x=%d y=%d v=%x n=%d\n", k, x, y, v, s_fbc[i]); }
+}
+#endif
 unsigned short d2_clut_map[512 * 64];
 unsigned short d2_clut_pool[D2_CLUT_MAX][16];
 __attribute__((section(".bss.d2_hot"), aligned(16))) unsigned short d2_clut_cell[D2_CLUT_MAX];
@@ -80,10 +95,17 @@ unsigned short d2_clut_h(int x, int y)
 // o RDP le a metade direita por DMA: depois de escrever, leva as linhas de cache para a RDRAM
 static void d2_vram_r_flush(int x, int y, int w, int h)
 {
-    if (x < 512) {
-        const int xe = x + w < 512 ? x + w : 512;
+    if (x < D2_LC_X0 && d2_vramFb)
+    {
+        const int xe = x + w < D2_LC_X0 ? x + w : D2_LC_X0;
         for (int i = 0; i < h; i++)
-            data_cache_hit_writeback(&d2_vramLc[(((y + i) & 511) << 9) + x], (size_t)(xe - x) * 2);
+            data_cache_hit_writeback(&d2_vramFb[((y + i) & 511) * D2_LC_X0 + x], (size_t)(xe - x) * 2);
+    }
+    if (x < 512 && x + w > D2_LC_X0)
+    {
+        const int xs = x < D2_LC_X0 ? D2_LC_X0 : x, xe = x + w < 512 ? x + w : 512;
+        for (int i = 0; i < h; i++)
+            data_cache_hit_writeback(&d2_vramLc[((y + i) & 511) * D2_LC_W + xs - D2_LC_X0], (size_t)(xe - xs) * 2);
     }
     if (x + w <= 512) return;
     const int x0 = x < 512 ? 512 : x;

@@ -184,7 +184,7 @@ D2G_Cmd_LoadWin:
     nop
 
     lw s0, %lo(RDPQ_CMD_PTR)
-    # a3 != 0: [SYNC_PIPE] + SET_TEX_IMAGE (I8, 1024 bytes por linha, a3 = endereco fisico), so quando a imagem mudou
+    # a3 != 0: [SYNC_PIPE] + SET_TEX_IMAGE (I8, 1024 bytes por linha, ou 640/384 pelos bits 31:30 de a3; a3 = endereco fisico), so quando a imagem mudou
     beqz t7, 3f
     andi t0, t6, 4
     beqz t0, 2f
@@ -195,6 +195,18 @@ D2G_Cmd_LoadWin:
 2:
     lui t0, 0x3D88
     ori t0, t0, 0x03FF
+    srl t1, t7, 30               # bits 31:30 do endereco = largura da linha da imagem: 0 = 1024 bytes, 2 = 384, 1 = 640
+    beqz t1, 7f
+    nop
+    sll t7, t7, 2
+    srl t7, t7, 2
+    andi t1, t1, 2
+    sll t1, t1, 7
+    li t2, 0x027F
+    sub t2, t2, t1               # 0x27F (640 bytes) ou 0x17F (384 bytes)
+    lui t0, 0x3D88
+    or t0, t0, t2
+7:
     sw t0, 0x00(s0)
     sw t7, 0x04(s0)
     addi s0, 8
@@ -234,7 +246,7 @@ D2G_Cmd_LoadWin:
     jal RSPQCmd_RdpAppendBuffer
     nop
 
-    # a3 != 0: SYNC_PIPE + SET_TEX_IMAGE (I8, 1024 bytes por linha, a3 = endereco fisico), so quando a imagem mudou
+    # a3 != 0: SYNC_PIPE + SET_TEX_IMAGE (I8, 1024 bytes por linha, ou 640/384 pelos bits 31:30 de a3; a3 = endereco fisico), so quando a imagem mudou
     # (a CPU sabe: s_winBase). Depois SYNC_TILE + SYNC_LOAD + LOAD_TILE.
     beqz t7, 2f
     nop
@@ -242,6 +254,18 @@ D2G_Cmd_LoadWin:
     li a1, 0
     lui a2, 0x3D88
     ori a2, a2, 0x03FF
+    srl t1, t7, 30               # bits 31:30 do endereco = largura da linha da imagem: 0 = 1024 bytes, 2 = 384, 1 = 640
+    beqz t1, 7f
+    nop
+    sll t7, t7, 2
+    srl t7, t7, 2
+    andi t1, t1, 2
+    sll t1, t1, 7
+    li t2, 0x027F
+    sub t2, t2, t1               # 0x27F (640 bytes) ou 0x17F (384 bytes)
+    lui a2, 0x3D88
+    or a2, a2, t2
+7:
     move a3, t7
     jal RDPQ_Write16
     nop

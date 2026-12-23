@@ -530,8 +530,8 @@ static TexSlot *get_region(int px, int py, int fmt, int u0, int v0, int w, int h
                     const int words = sw >> 1;
                     unsigned short *d16 = (unsigned short *)d;
                     const int x0 = (px + (u0 >> 1)) & 1023;
-                    if (x0 + words <= 512)
-                    { const unsigned short *srcL = &d2_vramLc[(vy & 511) * 512 + x0]; for (int k = 0; k < words; k++) d16[k] = d2_vswap(d2_vconv(srcL[k])); }   // metade esquerda: desfaz os nibbles (copia unica no formato do RDP)
+                    if (x0 >= D2_LC_X0 && x0 + words <= 512)
+                    { const unsigned short *srcL = &d2_vramLc[(vy & 511) * D2_LC_W + x0 - D2_LC_X0]; for (int k = 0; k < words; k++) d16[k] = d2_vswap(d2_vconv(srcL[k])); }   // metade esquerda: desfaz os nibbles (copia unica no formato do RDP)
                     else
                         for (int k = 0; k < words; k++) { unsigned int wv = d2_vram_rd(x0 + k, vy); d16[k] = (unsigned short)((wv << 8) | (wv >> 8)); }
                     x = words << 1;
@@ -999,12 +999,18 @@ static bool upload_win(int px, int py, int clut, int u0, int v0, int w, int h)
     }
     // coordenadas de carga em bytes da sombra (2 texels CI4 por byte): coluna = ((px-512)*4 + wu0)/2
     // o RDP limita coordenadas de carga a < 1024: a imagem comeca no byte 0 ou 512 da linha (troca so quando muda)
-    int bx = ((px & 511) * 4 + wu0) >> 1; const int by = py + wv0;
-    const int base = bx >= 512 ? 512 : 0;
-    const int bkey = base + (px < 512 ? 1024 : 0);
-    const uint32_t imgAddr = PhysicalAddr((const char *)(px < 512 ? d2_vramLc : d2_vramR) + base);
+    // imagem de textura: metade direita (largura 1024), 320 <= x < 512 (384) ou x < 320 (640, so existe se o jogo gravou algo la)
+    const unsigned short *vimg; int vcb, vwb; uint32_t vtag, vkb;
+    if (px >= 512) { vimg = d2_vramR; vcb = 512; vwb = 1024; vtag = 0; vkb = 0; }
+    else if (px >= D2_LC_X0) { vimg = d2_vramLc; vcb = D2_LC_X0; vwb = D2_LC_W * 2; vtag = D2_LC_W == 512 ? 0u : 0x80000000u; vkb = 1024; }
+    else { vimg = d2_fb_get(); vcb = 0; vwb = D2_LC_X0 * 2; vtag = 0x40000000u; vkb = 2048; }
+    int bx = ((px - vcb) * 4 + wu0) >> 1; const int by = py + wv0;
+    const int base = (bx >= 512 && px >= 512) ? 512 : 0;
+    const int bkey = base + vkb;
+    const uint32_t imgPlain = PhysicalAddr((const char *)vimg + base);
+    const uint32_t imgAddr = imgPlain | vtag;
     const uint32_t imgArg = bkey != s_winBase ? imgAddr : 0;   // 0 = imagem de textura ja e esta (o overlay nao reenvia)
-    if (!s_d2gpuOvl && bkey != s_winBase) { track_ovl_switch(0); rdpq_set_texture_image_raw(0, imgAddr, FMT_I8, SH_W * 2, 512); }
+    if (!s_d2gpuOvl && bkey != s_winBase) { track_ovl_switch(0); rdpq_set_texture_image_raw(0, imgPlain, FMT_I8, vwb, 512); }
     s_winBase = bkey;
     bx -= base;
     if (s_d2gpuOvl)
@@ -1099,9 +1105,13 @@ static __attribute__((noinline, cold)) bool upload_region_slow(int page, int clu
         {
             // carga direta da sombra (como a janela): bytes [e0/2, e1/2) das linhas v0..v0+h, origem da textura em ua+e0
             const int e0 = (u0 - ua) & ~1, e1 = ((u0 - ua) + w + 1) & ~1, nb = (e1 - e0) >> 1, pitch = (nb + 7) & ~7;
-            int bx = (px & 511) * 2 + ((ua + e0) >> 1); const int by = py + v0, base = bx >= 512 ? 512 : 0;
-            { const int bkey = base + (px < 512 ? 1024 : 0);
-            if (bkey != s_winBase) { rdpq_set_texture_image_raw(0, PhysicalAddr((const char *)(px < 512 ? d2_vramLc : d2_vramR) + base), FMT_I8, SH_W * 2, 512); s_winBase = bkey; } }
+            const unsigned short *vimg; int vcb, vwb; int vkb;
+            if (px >= 512) { vimg = d2_vramR; vcb = 512; vwb = 1024; vkb = 0; }
+            else if (px >= D2_LC_X0) { vimg = d2_vramLc; vcb = D2_LC_X0; vwb = D2_LC_W * 2; vkb = 1024; }
+            else { vimg = d2_fb_get(); vcb = 0; vwb = D2_LC_X0 * 2; vkb = 2048; }
+            int bx = (px - vcb) * 2 + ((ua + e0) >> 1); const int by = py + v0, base = (bx >= 512 && px >= 512) ? 512 : 0;
+            { const int bkey = base + vkb;
+            if (bkey != s_winBase) { rdpq_set_texture_image_raw(0, PhysicalAddr((const char *)vimg + base), FMT_I8, vwb, 512); s_winBase = bkey; } }
             bx -= base;
             rdpq_set_tile(TILE6, FMT_I8, 0, pitch, NULL);
             rdpq_load_tile(TILE6, bx, by, bx + nb, by + h);
