@@ -5,6 +5,9 @@
 // A conta e a mesma da projecao nativa (d2x_proj em port/compat/d2_xf.h): mesmos SXY/SZ/OTZ que o RTPT/RTPS dariam.
 // As versoes originais continuam no motor com o sufixo _orig (macro D2_VC_ORIG em d2_n64_compat.h) e sao descartadas no link.
 #include "driver2.h"
+#if defined(D2_ZBUFFER) && !defined(D2_WORLD_PERSP)
+#define D2_WORLD_PERSP 1   // predios precisam do caminho com profundidade por vertice para entrar no z-buffer
+#endif
 #include "C/draw.h"
 #include "C/main.h"
 #include "C/models.h"

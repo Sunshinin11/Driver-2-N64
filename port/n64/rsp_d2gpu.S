@@ -715,6 +715,18 @@ D2G_Cmd_PolyGT3P:
 1:  lw t8, 0(t5)
     lhu t9, 0(t3)
     sw t8, 0x14(t6)
+#ifdef D2_ZBUFFER
+    # Z do vertice = 32767 - 24 * (1/d em 16.16): 1/d e linear na tela (Z = 1 - near/d, near = 48), igual a d2_zfromiw da CPU
+    sll a0, t8, 4
+    sll a1, t8, 3
+    addu a0, a0, a1
+    li a1, 32767
+    subu a0, a1, a0
+    bgez a0, 4f
+    nop
+    move a0, zero
+4:  sh a0, 0x04(t6)
+#endif
     bnez t9, 2f
     sll t8, t9, 16
     lui t8, 1                   # d = 0 -> W = 1 << 16
@@ -727,7 +739,11 @@ D2G_Cmd_PolyGT3P:
     bne t6, t4, 1b
     addiu t3, t3, 2
     j D2G_SendTri
+#ifdef D2_ZBUFFER
+    li s7, 0x0F00
+#else
     li s7, 0x0E00
+#endif
     .endfunc
 
 RDPQ_Triangle_Cull:

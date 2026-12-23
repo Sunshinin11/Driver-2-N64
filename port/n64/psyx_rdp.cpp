@@ -159,6 +159,8 @@ enum {
 // z-buffer opcional (-DD2_ZBUFFER): superficie de 320x240x16 (150 KB), anexada so na tela de jogo (os menus de 512x480 nao usam Z)
 static surface_t s_zbuf;
 static bool s_zOn;          // este quadro tem Z anexado
+static bool s_zCur;         // o modo atual do RDP testa Z (so primitivos com coeficientes de Z)
+static inline unsigned d2_zfromiw(uint32_t iw) { const uint32_t k = iw * 24u; return k >= 32767u ? 0u : 32767u - k; }   // 1/d e linear na tela: Z = 1 - near/d (near = 48)
 #endif
 static void rdp_init_once(void)
 {
@@ -592,6 +594,9 @@ static void set_mode(bool textured, int fmt, BlendMode blend)
     const int newPalIA = ciSub ? 1 : 0;
 
     int key = textured ? (1 + fmt) * 8 + (int)blend : (int)blend;
+#ifdef D2_ZBUFFER
+    if (s_zCur) key |= 0x1000;
+#endif
     if (key == s_modeKey) return;
 #if D2_LOG
     { extern unsigned d2_cntSetMode; d2_cntSetMode++; }
@@ -687,6 +692,9 @@ static void set_mode(bool textured, int fmt, BlendMode blend)
             rdpq_mode_blender(0);
         }
     }
+#ifdef D2_ZBUFFER
+    if (s_zCur) rdpq_mode_zbuf(true, blend == BM_NONE);    // so primitivos com Z por vertice chegam aqui; semitransparentes testam e nao escrevem
+#endif
 }
 
 extern "C" void d2_rdp_invalidate_backend_cache(void)
@@ -1750,11 +1758,21 @@ static inline bool ensure_slots(void)
     return true;
 }
 
+#ifdef D2_ZBUFFER
+static inline void begin_batch(bool tex, BlendMode bm, bool z = false)
+{
+    z = z && s_zOn;
+    const int bkey = (tex ? (1 + (int)s_texFormat) * 8 + (int)bm : (int)bm) | (z ? 0x1000 : 0);
+    if (__builtin_expect(bkey == s_batchKey, 1)) return;
+    s_batchKey = bkey;
+    s_zCur = z;
+#else
 static inline void begin_batch(bool tex, BlendMode bm)
 {
     const int bkey = (tex ? (1 + (int)s_texFormat) * 8 + (int)bm : (int)bm);
     if (__builtin_expect(bkey == s_batchKey, 1)) return;
     s_batchKey = bkey;
+#endif
     set_mode(tex, (int)s_texFormat, bm);
     s_ctxTex = tex;
     if (tex && (bm == BM_ADD || bm == BM_ADD_QUATER_SOURCE || bm == BM_SUBTRACT))
@@ -2449,7 +2467,7 @@ static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *dep
 
     if (!s_perspOn) { rdpq_mode_persp(true); s_perspOn = true; }   // fica ligado entre quads de chao seguidos
     __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
-#ifdef D2_GROUND_RSP
+#if defined(D2_GROUND_RSP) && !defined(D2_ZBUFFER)
     if (__builtin_expect(!q && s_d2gpuOvl && s_ctxSx16 == 65536 && s_ctxSy16 == 65536, 1))
     {   // o RSP monta os 4 vertices e os 2 triangulos (D2G_Cmd_GroundQuad): um comando de 13 palavras no overlay do jogo,
         // em vez de 6x TRIANGLE_DATA + 2x TRIANGLE no overlay do rdpq. Opcional: medido sem ganho (-0,7%, ruido de layout)
@@ -2486,7 +2504,13 @@ static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *dep
     // triangulos com perspectiva montados direto (sem floorf/divisao por triangulo de rdpq_triangle): mesmos dados que
     // rdpq_triangle_rsp enviaria (x,y s13.2; cor; s,t s10.5; w e 1/w em s16.16), 4 vertices computados uma vez para os 2 triangulos
     const uint32_t rgbaG = ((uint32_t)s_shadeLut[p->r0] << 24) | ((uint32_t)s_shadeLut[p->g0] << 16) | ((uint32_t)s_shadeLut[p->b0] << 8) | 255u;
+    #ifdef D2_ZBUFFER
+    struct GV { int16_t x, y; int16_t s, t; int32_t w, iw; uint32_t z; } gv[4];
+#define D2_GVZ(g) (g).z
+#else
     struct GV { int16_t x, y; int16_t s, t; int32_t w, iw; } gv[4];
+#define D2_GVZ(g) 0
+#endif
     for (int i = 0; i < 4; ++i) {
         gv[i].x = (int16_t)X4[i];
         gv[i].y = (int16_t)Y4[i];
@@ -2495,6 +2519,9 @@ static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *dep
         const unsigned d = depth[i] ? depth[i] : 1u;
         gv[i].w = d >= 32768u ? 0x7FFFFFFF : (int32_t)(d << 16);
         gv[i].iw = (int32_t)(65536u / d);
+#ifdef D2_ZBUFFER
+        gv[i].z = s_zCur ? d2_zfromiw((uint32_t)gv[i].iw) << 16 : 0;
+#endif
     }
     static const unsigned char tri[2][3] = { { 0, 1, 2 }, { 1, 3, 2 } };
     for (int k = 0; k < 2; ++k)
@@ -2502,10 +2529,14 @@ static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *dep
         for (int m = 0; m < 3; ++m)
         {
             const GV &g = gv[tri[k][m]];
-            rspq_write(RDPQ_OVL_ID, RDPQ_CMD_TRIANGLE_DATA, 32 * m, ((uint32_t)(uint16_t)g.x << 16) | (uint16_t)g.y, 0, rgbaG,
+            rspq_write(RDPQ_OVL_ID, RDPQ_CMD_TRIANGLE_DATA, 32 * m, ((uint32_t)(uint16_t)g.x << 16) | (uint16_t)g.y, D2_GVZ(g), rgbaG,
                        ((uint32_t)(uint16_t)g.s << 16) | (uint16_t)g.t, (uint32_t)g.w, (uint32_t)g.iw);
         }
+#ifdef D2_ZBUFFER
+        rdpq_write(20, RDPQ_OVL_ID, RDPQ_CMD_TRIANGLE, 0xC000 | ((RDPQ_CMD_TRI | (s_zCur ? 7 : 6)) << 8));
+#else
         rdpq_write(20, RDPQ_OVL_ID, RDPQ_CMD_TRIANGLE, 0xC000 | ((RDPQ_CMD_TRI | 6) << 8));
+#endif
         d2_drawn();
     }
     s_triCount += 2;
@@ -2551,12 +2582,19 @@ static int d2_native_ft4_inner(POLY_FT4 *p, const unsigned short *depth, bool q 
     check_clip_fast();
     activeDrawEnv.tpage = p->tpage;
     s_texFormat = (TexFormat)((p->tpage >> 7) & 3);
+#ifdef D2_ZBUFFER
+    begin_batch(s_texFormat != TF_32_BIT_RGBA, BM_NONE, depth != nullptr && s_texFormat == TF_4_BIT);
+#else
     begin_batch(s_texFormat != TF_32_BIT_RGBA, BM_NONE);
+#endif
     const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x;
     const int ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
 
     s_ft4Total++;
     if (depth && draw_ground_perspective(p, depth, ofx, ofy, q)) return 9;
+#ifdef D2_ZBUFFER
+    if (s_zCur) begin_batch(s_texFormat != TF_32_BIT_RGBA, BM_NONE, false);   // nao coube no caminho com Z: volta ao modo sem Z
+#endif
     POLY_FT4 pint;
     if (__builtin_expect(q, 0))
     {   // D2_SUBPIXEL: quad que nao seguiu pelo caminho com perspectiva volta para coordenadas inteiras do PS1
@@ -2710,7 +2748,11 @@ static __attribute__((noinline)) int d2_car_persp_draw(D2CarGT3 *q)
     {
         check_clip_fast();
         s_texFormat = (TexFormat)((tpage >> 7) & 3);
+#ifdef D2_ZBUFFER
+        begin_batch(s_texFormat != TF_32_BIT_RGBA, BM_NONE, s_texFormat == TF_4_BIT);
+#else
         begin_batch(s_texFormat != TF_32_BIT_RGBA, BM_NONE);
+#endif
         s_dCnt++;
         const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
         if (s_texFormat != TF_32_BIT_RGBA && rsp_gt3p(q, ofx, ofy)) { s_nCarQ++; return D2_GROUND_WORDS; }
