@@ -229,6 +229,30 @@ def register(P, R):
     PGW('Game/C/debris.c', "d2x_stsz(&z);\nif (z - 150 < 9851)", "z = (int)sz2;\n\tif (z - 150 < 9851)")
     PGW('Game/C/debris.c', "d2x_stsxy3(&poly->x0, &poly->x1, &poly->x2);\nd2x_ldv0(&vert[3]);\nd2x_rtps();\nd2x_stsxy(&poly->x3);", _ST)
 
+    # D2-1k: DrawExplosion (globo de 2 x 3 vertices por passo): projecao direta
+    PGW('Game/C/job_fx.c', "d2x_ldv3(&src[0], &src[1], &src[2]);\nd2x_rtpt();",
+        "/*d2x-ex*/ D2XCam jc; d2x_cam(&jc); int jx0, jy0, jx1, jy1, jx2, jy2, jx3, jy3, jx4, jy4, jx5, jy5; unsigned int jz0, jz1, jz2, jz3, jz4, jz5;\n"
+        "\t\t\tD2X_PV(jc, &src[0], jx0, jy0, jz0); D2X_PV(jc, &src[1], jx1, jy1, jz1); D2X_PV(jc, &src[2], jx2, jy2, jz2);")
+    PGW('Game/C/job_fx.c', "d2x_stsxy3(&poly[0].x0, &poly[0].x1, &poly[0].x2);\nd2x_stsxy2(&poly[1].x0);\nd2x_stsz(&z);",
+        "poly[0].x0 = (short)jx0; poly[0].y0 = (short)jy0; poly[0].x1 = (short)jx1; poly[0].y1 = (short)jy1; poly[0].x2 = (short)jx2; poly[0].y2 = (short)jy2;\n"
+        "\t\t\tpoly[1].x0 = (short)jx2; poly[1].y0 = (short)jy2;\n\t\t\tz = (int)jz2;")
+    PGW('Game/C/job_fx.c', "d2x_ldv3(&src[3], &src[4], &src[5]);\nd2x_rtpt();",
+        "D2X_PV(jc, &src[3], jx3, jy3, jz3); D2X_PV(jc, &src[4], jx4, jy4, jz4); D2X_PV(jc, &src[5], jx5, jy5, jz5);")
+    PGW('Game/C/job_fx.c', "d2x_stsxy3(&poly[1].x1, &poly[1].x2, &poly[1].x3);\nd2x_stsxy0(&poly[0].x3);",
+        "poly[1].x1 = (short)jx3; poly[1].y1 = (short)jy3; poly[1].x2 = (short)jx4; poly[1].y2 = (short)jy4; poly[1].x3 = (short)jx5; poly[1].y3 = (short)jy5;\n"
+        "\t\t\t\tpoly[0].x3 = (short)jx3; poly[0].y3 = (short)jy3;")
+
+    # D2-1l: bones dos pedestres (DrawCiv): rtpt em 3 de 3 direto, sem SXY/SZ/MAC
+    PGW('Game/C/motion_c.c', "d2x_ldv3(&srLerpData[0], &srLerpData[1], &srLerpData[2]);\nd2x_rtpt();\nd2x_stsz(&gCurrentZ);",
+        "/*d2x-pd*/ D2XCam pcam; d2x_cam(&pcam); int pxy[3][2]; unsigned int pz[3];\n"
+        "\tD2X_PV(pcam, &srLerpData[0], pxy[0][0], pxy[0][1], pz[0]); D2X_PV(pcam, &srLerpData[1], pxy[1][0], pxy[1][1], pz[1]); D2X_PV(pcam, &srLerpData[2], pxy[2][0], pxy[2][1], pz[2]);\n"
+        "\tgCurrentZ = (int)pz[2];")
+    PGW('Game/C/motion_c.c', "d2x_stsxy3(&sxyList[j], &sxyList[j+1], &sxyList[j+2]);\nd2x_stsz3(&szList[j], &szList[j+1], &szList[j+2]);",
+        "sxyList[j].vx = (short)pxy[0][0]; sxyList[j].vy = (short)pxy[0][1]; sxyList[j+1].vx = (short)pxy[1][0]; sxyList[j+1].vy = (short)pxy[1][1]; sxyList[j+2].vx = (short)pxy[2][0]; sxyList[j+2].vy = (short)pxy[2][1];\n"
+        "\t\t\tszList[j] = (int)pz[0]; szList[j+1] = (int)pz[1]; szList[j+2] = (int)pz[2];")
+    PGW('Game/C/motion_c.c', "j += 3;\nd2x_ldv3(&srLerpData[j], &srLerpData[j+1], &srLerpData[j+2]);\nd2x_rtpt();",
+        "j += 3;\n\t\t\tD2X_PV(pcam, &srLerpData[j], pxy[0][0], pxy[0][1], pz[0]); D2X_PV(pcam, &srLerpData[j+1], pxy[1][0], pxy[1][1], pz[1]); D2X_PV(pcam, &srLerpData[j+2], pxy[2][0], pxy[2][1], pz[2]);")
+
 # Arquivos do GTE que foram substituidos por inteiro (port/compat/d2_xf.h): os patches antigos sobre eles deixam de valer.
 GONE = {
     'PsyCross/include/psx/inline_c.h', 'PsyCross/include/psx/gtemac.h', 'PsyCross/include/psx/gtereg.h',
