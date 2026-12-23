@@ -190,6 +190,11 @@ def register(P, R):
        "\tz = -1;\n\tverts = GET_MODEL_DATA(SVECTOR, model, vertices);\n\tdv = scratchPad_skyVertices;",
        "\tz = -1;\n\tD2XCam hcam; d2x_cam(&hcam);\n\tverts = GET_MODEL_DATA(SVECTOR, model, vertices);\n\tdv = scratchPad_skyVertices;")
 
+    # sQuad (brilho de semaforo/luz): projecao direta dos 4 vertices
+    PG('Game/C/shadow.c',
+       "\t\td2x_ldv3(v0, v1, v3);\n\t\td2x_rtpt();\n\n\t\tsetPolyG4(poly);\n\t\tsetSemiTrans(poly, 1);\n\n\t\td2x_stsxy3(&poly->x0, &poly->x1, &poly->x2);\n\t\td2x_stsz3(&z[0], &z[1], &z[2]);\n\n\t\td2x_ldv0(v2);\n\t\td2x_rtps();\n\n\t\td2x_stsxy(&poly->x3);\n\t\td2x_stsz(&z[3]);\n",
+       "\t\t/*d2x-sq*/\n\t\tsetPolyG4(poly);\n\t\tsetSemiTrans(poly, 1);\n\t\t{ D2XCam sqc; d2x_cam(&sqc); int sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3; unsigned int sz0, sz1, sz2, sz3;\n\t\tD2X_PV(sqc, v0, sx0, sy0, sz0); D2X_PV(sqc, v1, sx1, sy1, sz1); D2X_PV(sqc, v3, sx2, sy2, sz2); D2X_PV(sqc, v2, sx3, sy3, sz3);\n\t\tpoly->x0 = sx0; poly->y0 = sy0; poly->x1 = sx1; poly->y1 = sy1; poly->x2 = sx2; poly->y2 = sy2; poly->x3 = sx3; poly->y3 = sy3;\n\t\tz[0] = sz0; z[1] = sz1; z[2] = sz2; z[3] = sz3; }\n")
+
 # Arquivos do GTE que foram substituidos por inteiro (port/compat/d2_xf.h): os patches antigos sobre eles deixam de valer.
 GONE = {
     'PsyCross/include/psx/inline_c.h', 'PsyCross/include/psx/gtemac.h', 'PsyCross/include/psx/gtereg.h',
