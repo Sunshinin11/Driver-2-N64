@@ -76,6 +76,28 @@ static inline void d2x_ll_sv(const SVECTOR *v, int *o)
  * (0..65535), a mesma conta e a mesma divisao do RTPS, sem escrever nada no modelo de registradores. */
 #define D2X_PV(cam, v, sx, sy, sz) do { unsigned int d2x_h_; int d2x_a1_, d2x_a2_, d2x_a3_; \
 	d2x_proj(&(cam), (v)->vx, (v)->vy, (v)->vz, &(sx), &(sy), &(sz), &d2x_h_, &d2x_a1_, &d2x_a2_, &d2x_a3_); } while (0)
+/* vertice no espaco da camera (IR1..IR3 do RTPS, saturados em 16 bits), para as luzes dinamicas: so a conta, sem registrador */
+#define D2X_PVL(cam, v, out) do { unsigned int d2x_h_, d2x_z_; int d2x_sx_, d2x_sy_, d2x_a1_, d2x_a2_, d2x_a3_; \
+	d2x_proj(&(cam), (v)->vx, (v)->vy, (v)->vz, &d2x_sx_, &d2x_sy_, &d2x_z_, &d2x_h_, &d2x_a1_, &d2x_a2_, &d2x_a3_); \
+	(out).vx = (short)d2x_clamp(d2x_a1_, -0x8000, 0x7fff); (out).vy = (short)d2x_clamp(d2x_a2_, -0x8000, 0x7fff); (out).vz = (short)d2x_clamp(d2x_a3_, -0x8000, 0x7fff); } while (0)
+/* iluminacao com cor de uma normal (a conta do NCCS/NCCT, sf=1, lm=1) direto das matrizes de luz e de cor, do fundo (ja em <<4: 16*r) e do
+ * rgbc: sem registrador. o = r,g,b (0..255) e o byte de codigo (rgbc >> 24). */
+static inline void d2x_light_nat(const MATRIX *L, const MATRIX *C, int bk0, int bk1, int bk2, unsigned int rgbc, const SVECTOR *n, unsigned char *o)
+{
+	const int vx = n->vx, vy = n->vy, vz = n->vz;
+	int a1 = d2x_sh((long long)(L->m[0][0] * vx) + (L->m[0][1] * vy) + (L->m[0][2] * vz), 1);
+	int a2 = d2x_sh((long long)(L->m[1][0] * vx) + (L->m[1][1] * vy) + (L->m[1][2] * vz), 1);
+	int a3 = d2x_sh((long long)(L->m[2][0] * vx) + (L->m[2][1] * vy) + (L->m[2][2] * vz), 1);
+	int i1 = d2x_lm(a1, 1), i2 = d2x_lm(a2, 1), i3 = d2x_lm(a3, 1);
+	a1 = d2x_sh(((long long)bk0 << 12) + (C->m[0][0] * i1) + (C->m[0][1] * i2) + (C->m[0][2] * i3), 1);
+	a2 = d2x_sh(((long long)bk1 << 12) + (C->m[1][0] * i1) + (C->m[1][1] * i2) + (C->m[1][2] * i3), 1);
+	a3 = d2x_sh(((long long)bk2 << 12) + (C->m[2][0] * i1) + (C->m[2][1] * i2) + (C->m[2][2] * i3), 1);
+	i1 = d2x_lm(a1, 1); i2 = d2x_lm(a2, 1); i3 = d2x_lm(a3, 1);
+	a1 = d2x_sh((long long)(((int)(rgbc & 0xff)) << 4) * i1, 1);
+	a2 = d2x_sh((long long)(((int)((rgbc >> 8) & 0xff)) << 4) * i2, 1);
+	a3 = d2x_sh((long long)(((int)((rgbc >> 16) & 0xff)) << 4) * i3, 1);
+	o[0] = (unsigned char)d2x_lc(a1 >> 4); o[1] = (unsigned char)d2x_lc(a2 >> 4); o[2] = (unsigned char)d2x_lc(a3 >> 4); o[3] = (unsigned char)(rgbc >> 24);
+}
 /* NCLIP e OTZ (AVSZ3/AVSZ4) a partir de valores ja projetados */
 static inline int d2x_nclip_xy(int x0, int y0, int x1, int y1, int x2, int y2) { return (x0 * y1) + (x1 * y2) + (x2 * y0) - (x0 * y2) - (x1 * y0) - (x2 * y1); }
 static inline int d2x_otz3(unsigned int z1, unsigned int z2, unsigned int z3)

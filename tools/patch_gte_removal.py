@@ -288,6 +288,54 @@ def register(P, R):
     PGW('Game/C/event.c', "d2x_ldv0(&v[3]);\nd2x_rtps();\nd2x_stsxy(&poly->x1);\naddPrim(current->ot + z, poly);",
         "D2X_PV(rcam, &v[3], rx3, ry3, rz3);\n\tpoly->x1 = (short)rx3; poly->y1 = (short)ry3;\n\taddPrim(current->ot + z, poly);")
 
+    # D2-1o: Tile1x1 e drawMesh (tile.c, chao sem luz): projecao direta, NCLIP e OTZ a partir dos valores projetados
+    PGW('Game/C/tile.c', "d2x_ldv3(&srcVerts[polys->v0], &srcVerts[polys->v1], &srcVerts[polys->v3]);\nd2x_rtpt();\n// get culling value\nd2x_nclip();\nd2x_stopz(&opz);",
+        "/*d2x-t1*/ int tx0, ty0, tx1, ty1, tx2, ty2, tx3, ty3; unsigned int tz0, tz1, tz2, tz3;\n\t\tD2X_PV(tcam, &srcVerts[polys->v0], tx0, ty0, tz0); D2X_PV(tcam, &srcVerts[polys->v1], tx1, ty1, tz1); D2X_PV(tcam, &srcVerts[polys->v3], tx2, ty2, tz2);\n"
+        "\t\topz = d2x_nclip_xy(tx0, ty0, tx1, ty1, tx2, ty2);")
+    PGW('Game/C/tile.c', "d2x_stsxy3(&prims->x0, &prims->x1, &prims->x2);\n// translate 4th vert and get OT Z value\nd2x_ldv0(&srcVerts[polys->v2]);\nd2x_rtps();\nd2x_avsz4();\nd2x_stotz(&Z);\nd2x_stsxy(&prims->x3);",
+        "prims->x0 = (short)tx0; prims->y0 = (short)ty0; prims->x1 = (short)tx1; prims->y1 = (short)ty1; prims->x2 = (short)tx2; prims->y2 = (short)ty2;\n\t\t\tD2X_PV(tcam, &srcVerts[polys->v2], tx3, ty3, tz3);\n"
+        "\t\t\tZ = d2x_otz4(tz0, tz1, tz2, tz3);\n\t\t\tprims->x3 = (short)tx3; prims->y3 = (short)ty3;")
+    PGW('Game/C/tile.c', "i = model->num_polys;\nwhile (i-- > 0)\n{\n// iterate through polygons\n// with skipping\nptype = polys->id & 0x1f;\n// perform transform\n/*d2x-t1*/",
+        "i = model->num_polys;\n\tD2XCam tcam; d2x_cam(&tcam); /*d2x-t0*/\n\twhile (i-- > 0)\n\t{\n\t\t// iterate through polygons\n\t\t// with skipping\n\t\tptype = polys->id & 0x1f;\n\n\t\t// perform transform\n\t\t/*d2x-t1*/")
+    PGW('Game/C/tile.c', "d2x_ldv3(&(*VSP)[index][0], &(*VSP)[index][1], &(*VSP)[index][2]);\nd2x_rtpt();\nd2x_nclip();\nd2x_stopz(&opz);\nd2x_avsz3();\nd2x_stotz(&z);",
+        "/*d2x-dm*/ D2XCam mcam; d2x_cam(&mcam); int mx0, my0, mx1, my1, mx2, my2, mx3, my3; unsigned int mz0, mz1, mz2, mz3;\n\t\tD2X_PV(mcam, &(*VSP)[index][0], mx0, my0, mz0); D2X_PV(mcam, &(*VSP)[index][1], mx1, my1, mz1); D2X_PV(mcam, &(*VSP)[index][2], mx2, my2, mz2);\n"
+        "\t\topz = d2x_nclip_xy(mx0, my0, mx1, my1, mx2, my2);\n\t\tz = d2x_otz3(mz0, mz1, mz2);")
+    PGW('Game/C/tile.c', "d2x_stsxy3(&prim->x0, &prim->x1, &prim->x2);\nd2x_ldv0(&(*VSP)[index][3]);\nd2x_rtps();\nd2x_stsxy(&prim->x3);\n*(ushort*)&prim->u0 = (*VSP)[index][0].uv.val;",
+        "prim->x0 = (short)mx0; prim->y0 = (short)my0; prim->x1 = (short)mx1; prim->y1 = (short)my1; prim->x2 = (short)mx2; prim->y2 = (short)my2;\n\t\t\tD2X_PV(mcam, &(*VSP)[index][3], mx3, my3, mz3);\n\t\t\tprim->x3 = (short)mx3; prim->y3 = (short)my3;\n\t\t\t*(ushort*)&prim->u0 = (*VSP)[index][0].uv.val;")
+
+    # D2-1o (cont.): variantes com luz dinamica (Tile1x1Lit, drawMeshLit): vertice no espaco da camera direto
+    R('Game/C/tile.c', r'(?:gte|d2x)_ldv0\((&srcVerts\[polys->v\d\])\);\s*(?:gte|d2x)_rtps\(\);\s*(?:gte|d2x)_stsv\(&tmpPos\);',
+      lambda m: 'D2X_PVL(tcam, ' + m.group(1) + ', tmpPos);')
+    R('Game/C/tile.c', r'(?:gte|d2x)_ldv0\((&\(\*VSP\)\[index\]\[\d\])\);\s*(?:gte|d2x)_rtps\(\);\s*(?:gte|d2x)_stsv\(&tmpPos\);',
+      lambda m: 'D2X_PVL(mcam, ' + m.group(1) + ', tmpPos);')
+    PGW('Game/C/tile.c', "d2x_stsxy3(&prim->x0, &prim->x1, &prim->x2);\nd2x_ldv0(&(*VSP)[index][3]);\nd2x_rtps();\nd2x_stsxy(&prim->x3);\nd2_st_b4(&prim->r0, plotContext.colour);",
+        "prim->x0 = (short)mx0; prim->y0 = (short)my0; prim->x1 = (short)mx1; prim->y1 = (short)my1; prim->x2 = (short)mx2; prim->y2 = (short)my2;\n\t\t\tD2X_PV(mcam, &(*VSP)[index][3], mx3, my3, mz3);\n\t\t\tprim->x3 = (short)mx3; prim->y3 = (short)my3;\n\t\t\td2_st_b4(&prim->r0, plotContext.colour);")
+
+    # D2-1p: direcao da fumaca (cosmetic.c): rotacao direta pela matriz do desenho do carro
+    PGW('Game/C/cosmetic.c', "d2x_ldv0(&svec);\nd2x_rtir();\nd2x_stsv(&smokedir);",
+        "d2x_rt_sv(&cp->hd.drawCarMat, &svec, &smokedir); /*d2x-sm*/")
+
+    # D2-1q: DisplayWater (debris.c, agua do Driver 1, quase sem uso): projecao direta
+    PGW('Game/C/debris.c', "d2x_ldv3(&vert[0], &vert[1], &vert[2]);\nd2x_rtpt();\nsetPolyFT4(poly);\npoly->r0 = NightAmbient;",
+        "/*d2x-wt*/ D2XCam wtc; d2x_cam(&wtc); int wx0, wy0, wx1, wy1, wx2, wy2, wx3, wy3; unsigned int wz0, wz1, wz2, wz3;\n\tD2X_PV(wtc, &vert[0], wx0, wy0, wz0); D2X_PV(wtc, &vert[1], wx1, wy1, wz1); D2X_PV(wtc, &vert[2], wx2, wy2, wz2);\n\tsetPolyFT4(poly);\n\tpoly->r0 = NightAmbient;")
+    PGW('Game/C/debris.c', "d2x_stsxy3(&poly->x0, &poly->x1, &poly->x2);\nd2x_stsz3(&z1, &z2, &z3);\nd2x_ldv0(&vert[3]);\nd2x_rtps();\nd2x_stsxy(&poly->x3);",
+        "poly->x0 = (short)wx0; poly->y0 = (short)wy0; poly->x1 = (short)wx1; poly->y1 = (short)wy1; poly->x2 = (short)wx2; poly->y2 = (short)wy2;\n\tz1 = (int)wz0; z2 = (int)wz1; z3 = (int)wz2;\n\tD2X_PV(wtc, &vert[3], wx3, wy3, wz3);\n\tpoly->x3 = (short)wx3; poly->y3 = (short)wy3;")
+    PGW('Game/C/debris.c', "d2x_stsz(&z4);\nz = z1 + z2 + z3 + z4 >> 5;", "z4 = (int)wz3;\n\n\tz = z1 + z2 + z3 + z4 >> 5;")
+
+    # D2-1r: iluminacao de carros (cars.c): luz no espaco do carro e NCCS/NCCT direto das matrizes (d2x_light_nat), sem registradores
+    PGW('Game/C/cars.c', "d2x_ldv0(&lightsourcevector);\nd2x_rtv0();\nd2x_stsv(light_matrix.m[0]);",
+        "d2x_rt_sv(&scratchPadMat, &lightsourcevector, (SVECTOR*)light_matrix.m[0]); /*d2x-cl*/")
+    PGW('Game/C/cars.c', "setupLightingMatrices();\nGT3rgb = combointensity & 0xffffffU | 0x34000000;\nd2x_setrgbc(GT3rgb);",
+        "GT3rgb = combointensity & 0xffffffU | 0x34000000;\n\t\tconst int lbk = (gTimeOfDay == TIME_NIGHT ? 48 : 140) << 4; /*d2x-cl2*/")
+    PGW('Game/C/cars.c', "d2x_ldv3(&norms[0], &norms[1], &norms[2]);\nd2x_ncct();\nd2x_strgb3(&c0, &c1, &c2);",
+        "d2x_light_nat(&light_matrix, &colour_matrix, lbk, lbk, lbk, GT3rgb, &norms[0], (unsigned char*)&c0);\n\t\t\td2x_light_nat(&light_matrix, &colour_matrix, lbk, lbk, lbk, GT3rgb, &norms[1], (unsigned char*)&c1);\n\t\t\td2x_light_nat(&light_matrix, &colour_matrix, lbk, lbk, lbk, GT3rgb, &norms[2], (unsigned char*)&c2);")
+    PGW('Game/C/cars.c', "}\nrestoreLightingMatrices();\n}\n}\n// [D] [T]\nvoid DrawWheelObject",
+        "}\n\t}\n}\n\n// [D] [T]\nvoid DrawWheelObject")
+    PGW('Game/C/cars.c', "setupLightingMatrices();\nd2x_ldv0(&v);\nd2x_setrgbc(lightlevel);\nd2x_nccs();",
+        "{ const int bkv = (gTimeOfDay == TIME_NIGHT ? 48 : 140) << 4; d2x_light_nat(&light_matrix, &colour_matrix, bkv, bkv, bkv, lightlevel, &v, (unsigned char*)&underIntensity); } /*d2x-ul*/")
+    PGW('Game/C/cars.c', "d2x_strgb(&underIntensity);\n// draw wheel arcs", "// draw wheel arcs")
+    PGW('Game/C/cars.c', "current->primptr = (char*)_pg.primptr;\nrestoreLightingMatrices();\n}", "current->primptr = (char*)_pg.primptr;\n}")
+
 # Arquivos do GTE que foram substituidos por inteiro (port/compat/d2_xf.h): os patches antigos sobre eles deixam de valer.
 GONE = {
     'PsyCross/include/psx/inline_c.h', 'PsyCross/include/psx/gtemac.h', 'PsyCross/include/psx/gtereg.h',
