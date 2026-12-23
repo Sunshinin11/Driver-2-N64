@@ -9,6 +9,9 @@ MOVIE = re.compile(r"DRIVER2/FMV/\d+/RENDER(\d+)\.STR$", re.IGNORECASE)
 SECTOR_SIZE = 2352
 
 
+MPEG1_TAIL = bytes([0, 0, 1, 0xB7]) + bytes(16)
+
+
 def convert_fmv(disc, sector_size, files, output, selection):
     if sector_size != SECTOR_SIZE:
         raise ValueError("FMV requires a raw disc image with 2352-byte sectors")
@@ -69,6 +72,10 @@ def convert_fmv(disc, sector_size, files, output, selection):
                                          os.environ.get("D2_FMV_AR", "16000"), str(audio)], check=True)
                 subprocess.run([audioconv, "--wav-compress", os.environ.get("D2_FMV_ACOMP", "ulc,quality=45"), "-o", str(output), str(audio)],
                                check=True)
-            video.write_bytes(encoded.read_bytes())
+            # O decodificador do MPEG-1 da libdragon (pl_mpeg) le os bits com showbits(), que devolve 0 quando restam
+            # menos de 8 bytes no arquivo: a ultima fatia do ultimo quadro era decodificada como lixo (macrobloco -1) e
+            # escrevia 16 bytes ANTES do buffer de quadros, corrompendo o cabecalho do bloco do heap; o free() no fim da
+            # abertura travava. Fim de sequencia (00 00 01 B7) + preenchimento garante >= 8 bytes depois da ultima fatia.
+            video.write_bytes(encoded.read_bytes() + MPEG1_TAIL)
             found.add(number)
     return found
