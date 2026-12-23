@@ -206,6 +206,10 @@ struct D2SpuVoice {
     u_int addr, loopAddr;
     short volL, volR;
     u_short pitch;
+#ifdef D2_SPU_ADSR
+    u_short ar, dr, sr, rr, sl; u_char smode, rmode, adsrSet, phase;   // phase: 0 = sem envelope, 1 A, 2 D, 3 S, 4 R
+    float env; uint32_t tick;
+#endif
 };
 static D2SpuVoice s_spuVoice[D2_SPU_VOICES];
 
@@ -353,14 +357,21 @@ static float d2_spu_calc_freq(u_short pitch)
     return freq;
 }
 
+static bool s_envVolOnly;   // D2_SPU_ADSR: o tick do envelope so troca o volume (altura nao mudou)
 static void d2_spu_apply_voice(const D2SpuVoice *v, int ch)
 {
     if (!s_spuInited || !mixer_ch_playing(ch)) return;
-    float vl = s_spuMute ? 0.0f : ((float)v->volL / 16384.0f) * D2_SPU_MASTER_VOL;
-    float vr = s_spuMute ? 0.0f : ((float)v->volR / 16384.0f) * D2_SPU_MASTER_VOL;
+#ifdef D2_SPU_ADSR
+    const float envk = v->adsrSet && v->phase ? v->env : 1.0f;
+#else
+    const float envk = 1.0f;
+#endif
+    float vl = s_spuMute ? 0.0f : ((float)v->volL / 16384.0f) * D2_SPU_MASTER_VOL * envk;
+    float vr = s_spuMute ? 0.0f : ((float)v->volR / 16384.0f) * D2_SPU_MASTER_VOL * envk;
     if (vl < -1.0f) vl = -1.0f; else if (vl > 1.0f) vl = 1.0f;
     if (vr < -1.0f) vr = -1.0f; else if (vr > 1.0f) vr = 1.0f;
     mixer_ch_set_vol(ch, vl, vr);
+    if (s_envVolOnly) return;
     if (v->addr & (D2_SFX_TAG | D2_MUS_TAG)) {
         u_int orig_sr;
         wav64_t *wav = d2_native_wave(v->addr, &orig_sr);
@@ -375,8 +386,45 @@ static void d2_spu_apply_voice(const D2SpuVoice *v, int ch)
     mixer_ch_set_freq(ch, d2_spu_calc_freq(v->pitch));
 }
 
+#ifdef D2_SPU_ADSR
+// Envelope ADSR do SPU do PS1 (aproximacao continua das formulas do hardware: ver README, "SPU"). Nivel 0..1.
+// Por amostra (44,1 kHz): passo linear = (step << max(0, 11-shift)) / (1 << max(0, shift-11)) de 32767; exponencial: fator por ciclo.
+static float d2_env_lin(int shift, int step) { const int up = shift < 11 ? 11 - shift : 0, cy = shift > 11 ? shift - 11 : 0; return (float)((step << up)) / (float)(1 << cy) / 32767.0f; }
+static float d2_env_expf(int shift, int step) { const int up = shift < 11 ? 11 - shift : 0, cy = shift > 11 ? shift - 11 : 0; return powf(1.0f - (float)((step << up)) / 32768.0f, 1.0f / (float)(1 << cy)); }
+// f^n sem powf quando o decaimento no intervalo e pequeno (caso comum: 1 - n(1-f)); powf so nos decaimentos rapidos
+static inline float d2_env_pow(float f, float n) { const float d = n * (1.0f - f); return d < 0.25f ? 1.0f - d : powf(f, n); }
+static void d2_env_tick(D2SpuVoice *v, int ch)
+{
+    if (!v->adsrSet || !v->phase) return;
+    const uint32_t now = C0_COUNT();
+    if (now - v->tick < 187500u) return;   // envelope a cada 4 ms
+    float n = (float)(now - v->tick) * (44100.0f / 46875000.0f);
+    v->tick = now;
+    const float slv = (float)(v->sl + 1) * 2048.0f / 32768.0f;
+    if (v->phase == 1) { v->env += d2_env_lin(v->ar >> 2, 7 - (v->ar & 3)) * n; if (v->env >= 1.0f) { v->env = 1.0f; v->phase = 2; } }
+    else if (v->phase == 2) { v->env *= d2_env_pow(d2_env_expf(v->dr & 15, 8), n); if (v->env <= slv) { v->env = slv; v->phase = 3; } }
+    else if (v->phase == 3)
+    {
+        if (v->smode == SPU_VOICE_EXPDec) v->env *= d2_env_pow(d2_env_expf(v->sr >> 2, 8 - (v->sr & 3)), n);
+        else if (v->smode == SPU_VOICE_LINEARDecN || v->smode == SPU_VOICE_LINEARDecR) v->env -= d2_env_lin(v->sr >> 2, 8 - (v->sr & 3)) * n;
+        else if (v->smode == SPU_VOICE_LINEARIncN || v->smode == SPU_VOICE_LINEARIncR) v->env += d2_env_lin(v->sr >> 2, 7 - (v->sr & 3)) * n;
+        if (v->env > 1.0f) v->env = 1.0f;
+    }
+    else
+    {
+        if (v->rmode == SPU_VOICE_EXPDec) v->env *= d2_env_pow(d2_env_expf(v->rr & 31, 8), n);
+        else v->env -= d2_env_lin(v->rr & 31, 8) * n;
+    }
+    if (v->env <= 1.0f / 2048.0f) { v->env = 0.0f; if (v->phase == 4 || v->phase == 3) { mixer_ch_stop(ch); v->phase = 0; return; } }
+    s_envVolOnly = true; d2_spu_apply_voice(v, ch); s_envVolOnly = false;
+}
+static void d2_env_all(void) { for (int n = 0; n < D2_SPU_VOICES; n++) d2_env_tick(&s_spuVoice[n], n); }
+#endif
 static void d2_spu_shape(D2SpuVoice *v, int ch)
 {
+#ifdef D2_SPU_ADSR
+    if (v->adsrSet) { v->env = 0.0f; v->phase = 1; v->tick = C0_COUNT(); }
+#endif
     mixer_ch_stop(ch);
     if (v->addr & (D2_SFX_TAG | D2_MUS_TAG)) {
         u_int osr;
@@ -428,10 +476,23 @@ void PsyX_SPUAL_SetVoiceAttr(SpuVoiceAttr *a)
         if (a->mask & SPU_VOICE_PITCH) v->pitch = a->pitch;
         if (a->mask & SPU_VOICE_WDSA) v->addr = a->addr;
         if (a->mask & SPU_VOICE_LSAX) v->loopAddr = a->loop_addr;
+#ifdef D2_SPU_ADSR
+        if (a->mask & SPU_VOICE_ADSR_AR) { v->ar = a->ar; v->adsrSet = 1; }
+        if (a->mask & SPU_VOICE_ADSR_DR) { v->dr = a->dr; v->adsrSet = 1; }
+        if (a->mask & SPU_VOICE_ADSR_SR) { v->sr = a->sr; v->adsrSet = 1; }
+        if (a->mask & SPU_VOICE_ADSR_RR) { v->rr = a->rr; v->adsrSet = 1; }
+        if (a->mask & SPU_VOICE_ADSR_SL) { v->sl = a->sl; v->adsrSet = 1; }
+        if (a->mask & SPU_VOICE_ADSR_SMODE) v->smode = (u_char)a->s_mode;
+        if (a->mask & SPU_VOICE_ADSR_RMODE) v->rmode = (u_char)a->r_mode;
+#endif
         if (s_spuInited) d2_spu_apply_voice(v, n);
     }
 }
-void PsyX_SPUAL_SetKey(int on, u_int bits) { if (!s_spuInited) return; for (int n = 0; n < D2_SPU_VOICES; n++) if (bits & (1u << n)) { if (on) d2_spu_shape(&s_spuVoice[n], n); else mixer_ch_stop(n); } }
+void PsyX_SPUAL_SetKey(int on, u_int bits) { if (!s_spuInited) return; for (int n = 0; n < D2_SPU_VOICES; n++) if (bits & (1u << n)) { if (on) d2_spu_shape(&s_spuVoice[n], n); else {
+#ifdef D2_SPU_ADSR
+        if (s_spuVoice[n].adsrSet && s_spuVoice[n].phase && mixer_ch_playing(n)) { s_spuVoice[n].phase = 4; s_spuVoice[n].tick = C0_COUNT(); } else
+#endif
+        mixer_ch_stop(n); } } }
 int PsyX_SPUAL_GetKeyStatus(u_int bits) { int r = 0; if (s_spuInited) for (int n = 0; n < D2_SPU_VOICES; n++) if ((bits & (1u << n)) && mixer_ch_playing(n)) r |= 1u << n; return r; }
 void PsyX_SPUAL_GetAllKeysStatus(char *s) { for (int n = 0; n < D2_SPU_VOICES; n++) s[n] = s_spuInited && mixer_ch_playing(n); }
 int PsyX_SPUAL_SetMute(int on) { int old = s_spuMute; s_spuMute = on != 0; if (s_spuInited) { for (int n = 0; n < D2_SPU_VOICES; n++) d2_spu_apply_voice(&s_spuVoice[n], n); } return old; }
@@ -443,6 +504,9 @@ static inline void d2_mix_throttled()
     const uint32_t now = C0_COUNT();
     if (now - s_lastMix < 46875u) return;
     s_lastMix = now;
+#ifdef D2_SPU_ADSR
+    d2_env_all();
+#endif
     mixer_try_play();
 }
 void d2_audio_pump() {
