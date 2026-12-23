@@ -103,6 +103,11 @@ def register(P, R):
       r'(?s)MATRIX\* MulMatrix0\(MATRIX\* m0, MATRIX\* m1, MATRIX\* m2\)\r?\n\{\r?\n#if 1\r?\n.*?\treturn m2;\r?\n\}\r?\n',
       'MATRIX* MulMatrix0(MATRIX* m0, MATRIX* m1, MATRIX* m2)\n{\n\t/*d2x-mm*/\n\td2x_mulmat0(m0, m1, m2);\n\treturn m2;\n}\n')
 
+    # D2-1c: CalculateVolume, quadrado por componente direto (ir = (short)v; mac = ir*ir), sem LDLVL/SQR0/STLVNL do modelo
+    R('Game/C/sound.c',
+      r'(?:gte|d2x)_ldlvl\(&ofse\);\r?\n\t\t(?:gte|d2x)_sqr0\(\);\r?\n\t\t(?:gte|d2x)_stlvnl\(&ofse\);',
+      '/*d2x-sq*/\n\t\t{ int sx = (short)ofse.vx, sy = (short)ofse.vy, sz = (short)ofse.vz; ofse.vx = sx * sx; ofse.vy = sy * sy; ofse.vz = sz * sz; }')
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):
