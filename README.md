@@ -531,4 +531,6 @@ The Nintendo 64 controller layout maps closely to the classic Driver 2 controls:
 - **FT4 rápido (`d2_ft4_fast`, branch `wip-ft4-fast`)**: CPU 34,13 -> 33,10 ms/quadro, mas total 50,78 vs 50,65 ms e preenchimentos de cache I 6,0 vs 5,2 ms (D 8,4 vs 8,1). Sem ganho líquido; não entrou na main.
 - **FT4 fast path (`d2_ft4_fast`, branch `wip-ft4-fast`)**: CPU 34.13 -> 33.10 ms/frame, but total 50.78 vs 50.65 ms and I-cache fill 6.0 vs 5.2 ms (D 8.4 vs 8.1). No net gain; not merged to main.
 
+- **Recalibração do layout do icache (icopt) na main de60d56**: bancada da missão 3, 51,0 -> 50,8 ms/quadro (19,60 -> 19,70 fps), preenchimento I 7,0 -> 5,5 ms (D 8,0). Novo `hot.ld`. / **I-cache layout recalibration (icopt) on main de60d56**: mission 3 bench 51.0 -> 50.8 ms/frame (19.60 -> 19.70 fps), I fill 7.0 -> 5.5 ms (D 8.0). New `hot.ld`.
+
 - **GTE D2-1d/e/f (plotCarPolyB3/FT3/GT3 diretos, `d2_vc_car_b3`)**: estado identico em 2169 passos, 8 hashes de imagem (angrylion) identicos; computo 34,13 -> 33,44 ms/quadro (total 51,04 ms: o I fill subiu para 7,0 ms por deslocamento do layout, pendente de novo icopt). / Direct car polys: identical state and image hashes; compute 34.13 -> 33.44 ms/frame; I fill rose to 7.0 ms due to layout shift (icopt re-run pending).
