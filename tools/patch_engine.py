@@ -325,7 +325,7 @@ static void d2_swap_saved_car(SAVED_CAR_POS* c)
 }
 
 // bloco de cutscene = REPLAY_SAVE_HEADER + fluxos (REPLAY_STREAM_HEADER + dados em bytes) + cameras + pings
-static void d2_swap_cutscene_blob(char* blob, int size)
+void d2_swap_cutscene_blob(char* blob, int size)
 {
 	REPLAY_SAVE_HEADER* rh = (REPLAY_SAVE_HEADER*)blob;
 	char* pt;
@@ -386,6 +386,14 @@ P('Game/C/cutscene.c',
   "\t\t\tLoadfileSeg(filename, CutsceneBuffer.currentPointer, offset, size);\n",
   "\t\t\tLoadfileSeg(filename, CutsceneBuffer.currentPointer, offset, size);\n\t\t\td2_swap_cutscene_blob(CutsceneBuffer.currentPointer, size);\n")
 
+# ---- demo de espera do menu (GAME_IDLEDEMO, apos ~1800 VSyncs parado): os ATTRACT.4xx sao replays little-endian como as cutscenes;
+#      sem a troca de bytes o magic nao batia e State_GameStart ficava em "Please wait..." para sempre (LoadAttractReplay devolvia 0) ----
+P('Game/C/replays.c',
+  "\tif (!Loadfile(filename, (char*)_other_buffer))\n\t\treturn 0;\n\n\treturn LoadReplayFromBuffer((char*)_other_buffer);",
+  "\tif (!Loadfile(filename, (char*)_other_buffer))\n\t\treturn 0;\n\n\t{ extern void d2_swap_cutscene_blob(char*, int); d2_swap_cutscene_blob((char*)_other_buffer, 0); } /*d2x-ar*/\n\n\treturn LoadReplayFromBuffer((char*)_other_buffer);")
+P('Game/C/glaunch.c',
+  "\t\t\t\tSetState(STATE_GAMELAUNCH);\n\t\t\t}\n\n\t\t\tbreak;\n\t\tcase GAME_PURSUIT:",
+  "\t\t\t\tSetState(STATE_GAMELAUNCH);\n\t\t\t}\n\t\t\telse\n\t\t\t\tSetState(STATE_INITFRONTEND, (void*)1); /*d2x-ar*/\n\n\t\t\tbreak;\n\t\tcase GAME_PURSUIT:")
 P('Game/C/main.c',
   '#include "draw.h"\n',
   '#include "draw.h"\n#include "d2_t3d_world.h"\n')

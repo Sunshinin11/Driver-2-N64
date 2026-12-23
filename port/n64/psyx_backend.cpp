@@ -493,7 +493,20 @@ void PsyX_SPUAL_SetKey(int on, u_int bits) { if (!s_spuInited) return; for (int 
         if (s_spuVoice[n].adsrSet && s_spuVoice[n].phase && mixer_ch_playing(n)) { s_spuVoice[n].phase = 4; s_spuVoice[n].tick = C0_COUNT(); } else
 #endif
         mixer_ch_stop(n); } } }
-int PsyX_SPUAL_GetKeyStatus(u_int bits) { int r = 0; if (s_spuInited) for (int n = 0; n < D2_SPU_VOICES; n++) if ((bits & (1u << n)) && mixer_ch_playing(n)) r |= 1u << n; return r; }
+// Estado da tecla (key-on). Com D2_SPU_ADSR, a voz em liberacao (fase 4) ja teve key-off: conta como desligada, senao o StopChannel
+// do jogo (sound.c) fica em laco ate 8 VSyncs esperando a liberacao terminar (era a causa dos +5 ms de SpuGetKeyStatus por quadro).
+int PsyX_SPUAL_GetKeyStatus(u_int bits)
+{
+    int r = 0;
+    if (s_spuInited) for (int n = 0; n < D2_SPU_VOICES; n++) if (bits & (1u << n))
+    {
+#ifdef D2_SPU_ADSR
+        if (s_spuVoice[n].adsrSet && s_spuVoice[n].phase == 4) continue;
+#endif
+        if (mixer_ch_playing(n)) r |= 1u << n;
+    }
+    return r;
+}
 void PsyX_SPUAL_GetAllKeysStatus(char *s) { for (int n = 0; n < D2_SPU_VOICES; n++) s[n] = s_spuInited && mixer_ch_playing(n); }
 int PsyX_SPUAL_SetMute(int on) { int old = s_spuMute; s_spuMute = on != 0; if (s_spuInited) { for (int n = 0; n < D2_SPU_VOICES; n++) d2_spu_apply_voice(&s_spuVoice[n], n); } return old; }
 // O mixer so precisa ser chamado quando um buffer de audio libera (~3 vezes por quadro de 50 ms); as chamadas vem de dentro
