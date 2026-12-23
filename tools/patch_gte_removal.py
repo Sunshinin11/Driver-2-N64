@@ -253,6 +253,41 @@ def register(P, R):
     PGW('Game/C/motion_c.c', "j += 3;\nd2x_ldv3(&srLerpData[j], &srLerpData[j+1], &srLerpData[j+2]);\nd2x_rtpt();",
         "j += 3;\n\t\t\tD2X_PV(pcam, &srLerpData[j], pxy[0][0], pxy[0][1], pz[0]); D2X_PV(pcam, &srLerpData[j+1], pxy[1][0], pxy[1][1], pz[1]); D2X_PV(pcam, &srLerpData[j+2], pxy[2][0], pxy[2][1], pz[2]);")
 
+    # D2-1m: lens flare do sol/lua (sky.c): projecao direta, sem V0/SXY/SZ do modelo de registradores
+    PGW('Game/C/sky.c', "if (gTimeOfDay == TIME_NIGHT)\n{\nd2x_ldv0(&moon_position[GameLevel]);\n}\nelse\n{\nd2x_ldv0(&sun_position[GameLevel]);\n}\nd2x_rtps();\nd2x_stsxy(&sun_pers_conv_position);\nd2x_stszotz(&flarez);",
+        "/*d2x-sf*/ D2XCam scam; d2x_cam(&scam); int sfx, sfy; unsigned int sfz;\n\tD2X_PV(scam, (gTimeOfDay == TIME_NIGHT ? &moon_position[GameLevel] : &sun_position[GameLevel]), sfx, sfy, sfz);\n"
+        "\tsun_pers_conv_position.vx = (short)sfx; sun_pers_conv_position.vy = (short)sfy; flarez = (int)(sfz >> 2);")
+
+    # D2-1m: sombra da lua e seta 3D / zona de parada (targets.c): projecao direta
+    PGW('Game/C/sky.c', "d2x_ldv0(&moon_shadow_position[GameLevel]);\nd2x_rtps();\nd2x_stsxy(&sun_pers_conv_position);",
+        "D2X_PV(scam, &moon_shadow_position[GameLevel], sfx, sfy, sfz);\n\t\t\tsun_pers_conv_position.vx = (short)sfx; sun_pers_conv_position.vy = (short)sfy;")
+    PGW('Game/C/targets.c',
+        "if (invert == 0)\n{\nd2x_ldv3(&pVerts[tri_indices[0]], &pVerts[tri_indices[1]], &pVerts[tri_indices[2]]);\n}\nelse\n{\n"
+        "temp.vx = pVerts[tri_indices[0]].vx;\ntemp.vy = -pVerts[tri_indices[0]].vy;\ntemp.vz = pVerts[tri_indices[0]].vz;\nd2x_ldv0(&temp);\n"
+        "temp.vx = pVerts[tri_indices[1]].vx;\ntemp.vy = -pVerts[tri_indices[1]].vy;\ntemp.vz = pVerts[tri_indices[1]].vz;\nd2x_ldv1(&temp);\n"
+        "temp.vx = pVerts[tri_indices[2]].vx;\ntemp.vy = -pVerts[tri_indices[2]].vy;\ntemp.vz = pVerts[tri_indices[2]].vz;\nd2x_ldv2(&temp);\n}\n"
+        "tri_indices += 3;\nd2x_rtpt();",
+        "/*d2x-tg*/ D2XCam tgc; d2x_cam(&tgc); int tgx[3], tgy[3], q; unsigned int tgz[3]; SVECTOR tgv[3];\n"
+        "\t\tfor (q = 0; q < 3; q++) { tgv[q].vx = pVerts[tri_indices[q]].vx; tgv[q].vy = invert == 0 ? pVerts[tri_indices[q]].vy : -pVerts[tri_indices[q]].vy; tgv[q].vz = pVerts[tri_indices[q]].vz; D2X_PV(tgc, &tgv[q], tgx[q], tgy[q], tgz[q]); }\n"
+        "\t\ttri_indices += 3;")
+    PGW('Game/C/targets.c', "d2x_stsxy3(&poly->x0, &poly->x1, &poly->x2);\nd2x_stszotz(&z);",
+        "poly->x0 = (short)tgx[0]; poly->y0 = (short)tgy[0]; poly->x1 = (short)tgx[1]; poly->y1 = (short)tgy[1]; poly->x2 = (short)tgx[2]; poly->y2 = (short)tgy[2];\n\t\tz = (int)(tgz[2] >> 2);")
+    PGW('Game/C/targets.c', "RotTransPers(&temp, pOut, &p, &flag);",
+        "{ int zx, zy; D2X_PV(zcam, &temp, zx, zy, zsz); ((short*)pOut)[0] = (short)zx; ((short*)pOut)[1] = (short)zy; }")
+    PGW('Game/C/targets.c', "d2x_SetRotMatrix(&identity);\nd2x_SetTransVector(&dummy);\nsetPolyFT4(pPoly);",
+        "d2x_SetRotMatrix(&identity);\n\td2x_SetTransVector(&dummy);\n\t/*d2x-zn*/ D2XCam zcam; d2x_cam(&zcam); unsigned int zsz = 0;\n\tsetPolyFT4(pPoly);")
+    PGW('Game/C/targets.c', "d2x_stsz(&sz);", "sz = (int)zsz;")
+
+    # D2-1n: DrawRotor (event.c): projecao direta
+    PGW('Game/C/event.c', "d2x_ldv3(&v[0], &v[1], &v[2]);\nd2x_rtpt();\npoly = (POLY_FT4*)current->primptr;\n*(ushort*)&poly->u0 = *(ushort*)&HelicopterData.rotorTexture.coords.u0;",
+        "/*d2x-rt*/ D2XCam rcam; d2x_cam(&rcam); int rx0, ry0, rx1, ry1, rx2, ry2, rx3, ry3; unsigned int rz0, rz1, rz2, rz3;\n\tD2X_PV(rcam, &v[0], rx0, ry0, rz0); D2X_PV(rcam, &v[1], rx1, ry1, rz1); D2X_PV(rcam, &v[2], rx2, ry2, rz2);\n"
+        "\tpoly = (POLY_FT4*)current->primptr;\n\t*(ushort*)&poly->u0 = *(ushort*)&HelicopterData.rotorTexture.coords.u0;")
+    PGW('Game/C/event.c', "d2x_avsz3();\nd2x_stsxy3(&poly->x2, &poly->x1, &poly->x0);\nd2x_stsz(&z);\nz = z + 1000 >> 3;\nd2x_ldv0(&v[3]);\nd2x_rtps();\nd2x_stsxy(&poly->x3);",
+        "poly->x2 = (short)rx0; poly->y2 = (short)ry0; poly->x1 = (short)rx1; poly->y1 = (short)ry1; poly->x0 = (short)rx2; poly->y0 = (short)ry2;\n\tz = (int)rz2;\n\tz = z + 1000 >> 3;\n"
+        "\tD2X_PV(rcam, &v[3], rx3, ry3, rz3);\n\tpoly->x3 = (short)rx3; poly->y3 = (short)ry3;")
+    PGW('Game/C/event.c', "d2x_ldv0(&v[3]);\nd2x_rtps();\nd2x_stsxy(&poly->x1);\naddPrim(current->ot + z, poly);",
+        "D2X_PV(rcam, &v[3], rx3, ry3, rz3);\n\tpoly->x1 = (short)rx3; poly->y1 = (short)ry3;\n\taddPrim(current->ot + z, poly);")
+
 # Arquivos do GTE que foram substituidos por inteiro (port/compat/d2_xf.h): os patches antigos sobre eles deixam de valer.
 GONE = {
     'PsyCross/include/psx/inline_c.h', 'PsyCross/include/psx/gtemac.h', 'PsyCross/include/psx/gtereg.h',
