@@ -2622,12 +2622,117 @@ int d2_native_vram_packet(P_TAG *tag)
     }
     return 0;
 }
+
+// Quadrilatero de predio (pacote proprio 0xB3/0x2C) pelo caminho mais curto: le o pacote por palavras de 32 bits (os campos x/y/u/v/clut/tpage
+// ja estao nas posicoes do comando do RSP) e so trata o caso comum (quad de 4 bits, janela e paleta ja na TMEM, modo e recorte inalterados),
+// com os mesmos efeitos do caminho geral (d2_native_ft4_inner -> rsp_ft4 -> upload_win -> upload_pal_bank). Qualquer outra situacao devolve 0
+// antes de qualquer efeito alem de activeDrawEnv.tpage/s_texFormat (que o caminho geral repete) e o caminho geral decide.
+#ifndef D2_NO_FT4_FAST
+typedef uint32_t __attribute__((may_alias)) d2_u32a;
+static inline int d2_ft4_fast(const P_TAG *tag)
+{
+    if (__builtin_expect(!s_d2gpuOvl || !s_scene || !activeDrawEnv.dfe || !s_slots || s_envDirty || s_perspOn ||
+                         s_ctxSx16 != 65536 || s_ctxSy16 != 65536, 0)) return 0;
+    const d2_u32a *w = (const d2_u32a *)tag;
+    const uint32_t w1 = w[6], w0 = w[4];
+    const int tpage = (int)(w1 & 0xFFFF), clut = (int)(w0 & 0xFFFF);
+    if (__builtin_expect(((tpage >> 7) & 3) != TF_4_BIT, 0)) return 0;
+    activeDrawEnv.tpage = (unsigned short)tpage;
+    s_texFormat = TF_4_BIT;
+    if (__builtin_expect(s_batchKey != (1 + (int)TF_4_BIT) * 8 + (int)BM_NONE, 0)) return 0;
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x;
+    const int ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const uint32_t xy0 = w[3], xy1 = w[5], xy2 = w[7], xy3 = w[9];
+    const uint32_t uv0 = w0, uv2 = w[8], uv3 = w[10];
+    int minx = (int16_t)(xy0 >> 16), maxx = minx, miny = (int16_t)xy0, maxy = miny;
+    int umin = uv0 >> 24, umax = umin, vmin = (uv0 >> 16) & 255, vmax = vmin;
+    {
+        const int x = (int16_t)(xy1 >> 16), y = (int16_t)xy1, u = w1 >> 24, v = (w1 >> 16) & 255;
+        if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+        if (u < umin) umin = u; if (u > umax) umax = u; if (v < vmin) vmin = v; if (v > vmax) vmax = v;
+    }
+    {
+        const int x = (int16_t)(xy2 >> 16), y = (int16_t)xy2, u = uv2 >> 24, v = (uv2 >> 16) & 255;
+        if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+        if (u < umin) umin = u; if (u > umax) umax = u; if (v < vmin) vmin = v; if (v > vmax) vmax = v;
+    }
+    {
+        const int x = (int16_t)(xy3 >> 16), y = (int16_t)xy3, u = uv3 >> 24, v = (uv3 >> 16) & 255;
+        if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+        if (u < umin) umin = u; if (u > umax) umax = u; if (v < vmin) vmin = v; if (v > vmax) vmax = v;
+    }
+    const int sx0 = (minx + ofx) << 2, sx1 = (maxx + ofx) << 2, sy0 = (miny + ofy) << 2, sy1 = (maxy + ofy) << 2;
+    if (__builtin_expect(sx1 < s_ctxCx0 || sx0 >= s_ctxCx1 || sy1 < s_ctxCy0 || sy0 >= s_ctxCy1, 0))
+    {   // fora do recorte: o caminho geral conta o quad e nao desenha
+        s_ft4Total++; s_ft4Rsp++;
+        return 9;
+    }
+    if (__builtin_expect(sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095 || sx1 - sx0 > 16000 || sy1 - sy0 > 16000, 0)) return 0;
+    const int uw = (umax > umin) ? (umax - umin) : 1, vh = (vmax > vmin) ? (vmax - vmin) : 1;
+    if (__builtin_expect(uw > 64 || vh > 64, 0)) return 0;
+    const int px = (tpage & 15) * 64, py = ((tpage >> 4) & 1) * 256;
+    s_ft4Total++;
+    {
+        const int pkey = clut | (s_palIA ? 0x10000 : 0);
+        if (__builtin_expect(s_tmemWin && s_win.px == px && s_win.py == py && umin >= s_win.wu0 && umin + uw <= s_win.wu0 + 64 && vmin >= s_win.wv0 && vmin + vh <= s_win.wv0 + 64 &&
+                             s_win.vw == s_vramWrites && pkey == s_pbClut && s_curBank > 0 && s_bank[s_curBank].clut == pkey && s_pbCver == D2_PAL_CVER(clut), 1))
+        {   // janela e paleta ja na TMEM: mesmos efeitos de upload_win + upload_pal_bank quando os dois acertam
+            s_cCalls++;
+            s_bank[s_curBank].lru = ++s_bankLru;
+            s_cWinHit++; s_upOu = s_win.wu0; s_upOv = s_win.wv0; s_lastUp.slot = &s_winTag;
+        }
+        else if (__builtin_expect(!upload_win(px, py, clut, umin, vmin, uw, vh), 0))
+        {
+            s_ft4RejUp++;
+            return d2_ft4_cpu((POLY_FT4 *)tag);
+        }
+    }
+    if (s_rspOfx != ofx || s_rspOfy != ofy)
+    {
+        s_rspOfx = ofx; s_rspOfy = ofy;
+        track_ovl_switch(s_d2gpuOvl);
+        rspq_write(s_d2gpuOvl, D2G_CMD_SET_OFFSET, 0, ((uint32_t)(int16_t)ofx << 16) | ((uint32_t)(int16_t)ofy & 0xFFFF));
+    }
+    if (s_rspTexOu != s_upOu || s_rspTexOv != s_upOv)
+    {
+        s_rspTexOu = s_upOu; s_rspTexOv = s_upOv;
+        track_ovl_switch(s_d2gpuOvl);
+        rspq_write(s_d2gpuOvl, D2G_CMD_SET_TEX_ORIGIN, 0, ((uint32_t)(uint16_t)s_upOu << 16) | ((uint32_t)(uint16_t)s_upOv & 0xFFFF));
+    }
+    __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
+    s_tmemDirty = false;
+    const uint32_t cw = w[2];   // r0 g0 b0 code
+    const uint32_t col = ((uint32_t)s_shadeLut[cw >> 24] << 16) | ((uint32_t)s_shadeLut[(cw >> 16) & 255] << 8) | s_shadeLut[(cw >> 8) & 255];
+    const uint32_t uv01 = (uv0 & 0xFFFF0000u) | (w1 >> 16);
+    const uint32_t uv23 = (uv2 & 0xFFFF0000u) | (uv3 >> 16);
+    if (255 != s_rspAlpha)
+    {
+        s_rspAlpha = 255;
+        track_ovl_switch(s_d2gpuOvl);
+        rspq_write(s_d2gpuOvl, D2G_CMD_SET_ALPHA, 0, (uint32_t)255);
+    }
+    track_ovl_switch(s_d2gpuOvl);
+    rspq_write(s_d2gpuOvl, D2G_CMD_POLY_FT4, col, xy0, xy1, xy2, xy3, uv01, uv23);
+    d2_drawn();
+    s_rspFT4Count++;
+    s_triCount += 2;
+    s_texTriCount += 2;
+    s_ft4Rsp++;
+    return 9;
+}
+#endif
 static __attribute__((noinline)) void persp_off(void)
 { rdpq_mode_persp(false); s_perspOn = false; s_batchKey = -1; }
 extern "C" int d2_native_dispatch(P_TAG *tag)
 {
     if (__builtin_expect(s_perspOn, 0) && !(tag->code == D2_GROUND_CODE && getlen(tag) == D2_GROUND_WORDS)) persp_off();
-    if (__builtin_expect(tag->code == 0xB3 || tag->code == 0x2C, 1)) { s_nFt4++; return d2_native_ft4((POLY_FT4*)tag); }
+    if (__builtin_expect(tag->code == 0xB3 || tag->code == 0x2C, 1)) {
+        s_nFt4++;
+#ifndef D2_NO_FT4_FAST
+        if (const int n = d2_ft4_fast(tag)) return n;
+#endif
+        return d2_native_ft4((POLY_FT4*)tag);
+    }
     if (tag->code == D2_GROUND_CODE && getlen(tag) == D2_GROUND_WORDS) {
         D2GroundQuad *quad = (D2GroundQuad *)tag;
         d2_native_ft4_inner(&quad->prim, quad->depth);
