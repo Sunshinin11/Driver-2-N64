@@ -32,4 +32,44 @@ static inline void d2x_rt_sv(const MATRIX *M, const SVECTOR *v, SVECTOR *o)
 	o->vz = d2x_sat16((M->m[2][0] * vx + M->m[2][1] * vy + M->m[2][2] * vz) >> 12);
 }
 
+/* m2 = m0 * m1 (PsyQ MulMatrix0): cada coluna de m1 passa pela matriz m0, soma de 64 bits >> 12, saturada em 16 bits.
+ * Aceita m2 == m0 ou m2 == m1. Deixa o estado do modelo de operacoes como a sequencia SetRotMatrix(m0), LDV0/RTV0/STSV por coluna deixava.
+ * (so escalares: vetores locais ganham preenchimento de padrao da libdragon nos arquivos que nao sao quentes) */
+#define D2X_MM_MAC(a0, a1, a2, b0, b1, b2) ((int)((((long long)((a0) * (b0))) + (a1) * (b1) + (a2) * (b2)) >> 12))
+#define D2X_MM_SAT(v) ((short)((v) < -0x8000 ? -0x8000 : (v) > 0x7fff ? 0x7fff : (v)))
+static inline void d2x_mulmat0(const MATRIX *m0, const MATRIX *m1, MATRIX *m2)
+{
+	d2x_SetRotMatrix(m0);
+	const int a00 = m0->m[0][0], a01 = m0->m[0][1], a02 = m0->m[0][2];
+	const int a10 = m0->m[1][0], a11 = m0->m[1][1], a12 = m0->m[1][2];
+	const int a20 = m0->m[2][0], a21 = m0->m[2][1], a22 = m0->m[2][2];
+	const int b00 = m1->m[0][0], b01 = m1->m[0][1], b02 = m1->m[0][2];
+	const int b10 = m1->m[1][0], b11 = m1->m[1][1], b12 = m1->m[1][2];
+	const int b20 = m1->m[2][0], b21 = m1->m[2][1], b22 = m1->m[2][2];
+	const int c00 = D2X_MM_MAC(a00, a01, a02, b00, b10, b20), c10 = D2X_MM_MAC(a10, a11, a12, b00, b10, b20), c20 = D2X_MM_MAC(a20, a21, a22, b00, b10, b20);
+	const int c01 = D2X_MM_MAC(a00, a01, a02, b01, b11, b21), c11 = D2X_MM_MAC(a10, a11, a12, b01, b11, b21), c21 = D2X_MM_MAC(a20, a21, a22, b01, b11, b21);
+	const int c02 = D2X_MM_MAC(a00, a01, a02, b02, b12, b22), c12 = D2X_MM_MAC(a10, a11, a12, b02, b12, b22), c22 = D2X_MM_MAC(a20, a21, a22, b02, b12, b22);
+	d2xf.v[0][0] = (short)b02; d2xf.v[0][1] = (short)b12; d2xf.v[0][2] = (short)b22;
+	d2xf.mac[1] = c02; d2xf.mac[2] = c12; d2xf.mac[3] = c22;
+	d2xf.ir[1] = D2X_MM_SAT(c02); d2xf.ir[2] = D2X_MM_SAT(c12); d2xf.ir[3] = D2X_MM_SAT(c22);
+	m2->m[0][0] = D2X_MM_SAT(c00); m2->m[0][1] = D2X_MM_SAT(c01); m2->m[0][2] = D2X_MM_SAT(c02);
+	m2->m[1][0] = D2X_MM_SAT(c10); m2->m[1][1] = D2X_MM_SAT(c11); m2->m[1][2] = D2X_MM_SAT(c12);
+	m2->m[2][0] = D2X_MM_SAT(c20); m2->m[2][1] = D2X_MM_SAT(c21); m2->m[2][2] = D2X_MM_SAT(c22);
+}
+
+/* saida = (matriz de luz x v) >> 12 sem saturar (LDSV; LLIR; STLVNL). Deixa V/IR/MAC como a sequencia do modelo deixava. */
+static inline void d2x_ll_sv(const SVECTOR *v, int *o)
+{
+	const int x = v->vx, y = v->vy, z = v->vz;
+	const int l00 = d2xf.light[0][0], l01 = d2xf.light[0][1], l02 = d2xf.light[0][2];
+	const int l10 = d2xf.light[1][0], l11 = d2xf.light[1][1], l12 = d2xf.light[1][2];
+	const int l20 = d2xf.light[2][0], l21 = d2xf.light[2][1], l22 = d2xf.light[2][2];
+	const int a1 = (int)((((long long)(l00 * x)) + l01 * y + l02 * z) >> 12);
+	const int a2 = (int)((((long long)(l10 * x)) + l11 * y + l12 * z) >> 12);
+	const int a3 = (int)((((long long)(l20 * x)) + l21 * y + l22 * z) >> 12);
+	d2xf.mac[1] = a1; d2xf.mac[2] = a2; d2xf.mac[3] = a3;
+	d2xf.ir[1] = D2X_MM_SAT(a1); d2xf.ir[2] = D2X_MM_SAT(a2); d2xf.ir[3] = D2X_MM_SAT(a3);
+	o[0] = a1; o[1] = a2; o[2] = a3;
+}
+
 #endif

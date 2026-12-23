@@ -97,6 +97,19 @@ def register(P, R):
     P('PsyCross/src/psx/LIBGTE.C',
       "void SetGeomScreen(int h)\n{\n\tC2_H = h;\n}",
       "void SetGeomScreen(int h)\n{\n\td2xf.h = (unsigned short)h;\n}")
+    # D2-1a: MulMatrix0 como produto de matrizes direto (3 colunas, soma de 64 bits >> 12, saturacao em 16 bits), sem passar
+    # por LDV0/RTV0/STSV do modelo de operacoes; deixa o mesmo estado do modelo (rot = m0, V0 e MAC/IR da ultima coluna)
+    R('PsyCross/src/psx/LIBGTE.C',
+      r'(?s)MATRIX\* MulMatrix0\(MATRIX\* m0, MATRIX\* m1, MATRIX\* m2\)\r?\n\{\r?\n#if 1\r?\n.*?\treturn m2;\r?\n\}\r?\n',
+      'MATRIX* MulMatrix0(MATRIX* m0, MATRIX* m1, MATRIX* m2)\n{\n\t/*d2x-mm*/\n\td2x_mulmat0(m0, m1, m2);\n\treturn m2;\n}\n')
+
+    # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
+    for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
+                                      ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):
+        R('Game/ASM/rndrasm.c',
+          r'(?s)int ' + _fn + r'\(' + _rxargs + r'\)\r?\n\{(?!\r?\n\t/\*d2x-fc\*/).*?\r?\n\}\r?\n',
+          'int ' + _fn + '(' + _args + ')\n{\n\t/*d2x-fc*/\n\tVECTOR_NOPAD result;\n\tSVECTOR local;\n\tVecSubtract(&local, ' + _src + ', &camera_position);\n\td2x_ll_sv(&local, (int*)&result);\n\tconst int ang = FRUSTUM_THRESHOLD - bounding_sphere;\n\treturn (ang <= result.vx && ang <= result.vy && ang <= result.vz) ? 0 : -1;\n}\n')
+
     # blocos que uma versao anterior deste patch tinha apenas desativado com #if 0
     R('PsyCross/src/psx/LIBGTE.C', r'#if 0 /\*d2x\*/\r?\n.*?\r?\n\}\r?\n#endif\r?\n', '', re.S)
     for _fn in ('PushMatrix', 'PopMatrix', 'RotTransSV', 'RotTransPers3', 'RotTransPers4', 'NormalColor', 'NormalColor3',
