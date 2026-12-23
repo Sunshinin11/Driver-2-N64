@@ -223,6 +223,8 @@ extern "C" void d2_vc_car_rtpt3(unsigned int ix)
 	d2xf.sx[1] = vc_sx(B->xy); d2xf.sy[1] = vc_sy(B->xy);
 	d2xf.sx[2] = vc_sx(C->xy); d2xf.sy[2] = vc_sy(C->xy);
 }
+// plotCarPolyB3 direto: cache de projecao -> (xy0,xy1,xy2, NCLIP, OTZ) sem passar pelo registrador SXY/SZ/MAC do modelo
+extern "C" { unsigned int d2_car_xy[3]; void d2_vc_car_b3(unsigned int ix, unsigned int *xy, int *nclip, int *otz); }
 // NCLIP com os tres SXY
 static inline int vc_nclip(unsigned int a, unsigned int b, unsigned int c)
 {
@@ -239,6 +241,13 @@ static inline int vc_avsz4(unsigned int z0, unsigned int z1, unsigned int z2, un
 {
 	const long long m = (long long)d2xf.zsf4 * (int)(z0 + z1 + z2 + z3);
 	return d2x_clamp((int)(m >> 12), 0, 0xffff);
+}
+extern "C" void d2_vc_car_b3(unsigned int ix, unsigned int *xy, int *nclip, int *otz)
+{
+	const VCEnt *A = vc_get(ix & 0xff), *B = vc_get((ix >> 8) & 0xff), *C = vc_get((ix >> 16) & 0xff);
+	xy[0] = A->xy; xy[1] = B->xy; xy[2] = C->xy;
+	*nclip = vc_nclip(A->xy, B->xy, C->xy);
+	*otz = vc_avsz3(A->z, B->z, C->z);
 }
 static inline void vc_campos(int i, SVECTOR *out) { out->vx = s_vcCam[i][0]; out->vy = s_vcCam[i][1]; out->vz = s_vcCam[i][2]; out->pad = 0; }
 

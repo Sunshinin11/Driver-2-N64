@@ -108,6 +108,11 @@ def register(P, R):
       r'(?:gte|d2x)_ldlvl\(&ofse\);\r?\n\t\t(?:gte|d2x)_sqr0\(\);\r?\n\t\t(?:gte|d2x)_stlvnl\(&ofse\);',
       '/*d2x-sq*/\n\t\t{ int sx = (short)ofse.vx, sy = (short)ofse.vy, sz = (short)ofse.vz; ofse.vx = sx * sx; ofse.vy = sy * sy; ofse.vz = sz * sz; }')
 
+    # D2-1d: plotCarPolyB3 direto (NCLIP/OTZ/XY do cache de projecao, sem SXY/SZ/MAC do modelo)
+    R('Game/C/cars.c',
+      r'(?s)\t\td2_vc_car_rtpt3\(indices\);\r?\n\r?\n\t\t(?:gte|d2x)_nclip\(\);\r?\n\t\t(?:gte|d2x)_stopz\(&Z\);\r?\n\t\t(?:gte|d2x)_avsz3\(\);\r?\n\r?\n\t\tif \(Z > -1\) \r?\n\t\t\{\r?\n\t\t\td2_st_b4\(&prim->r0, FT3rgb \| 0x20000000\);\r?\n\r?\n\t\t\t(?:gte|d2x)_stsxy3\(&prim->x0, &prim->x1, &prim->x2\);\r?\n\r?\n\t\t\t(?:gte|d2x)_stotz\(&Z\);\r?\n',
+      '\t\t/*d2x-b3*/\n\t\tint bnc, botz; d2_vc_car_b3(indices, d2_car_xy, &bnc, &botz); Z = bnc; if (Z > -1)\n\t\t{\n\t\t\td2_st_b4(&prim->r0, FT3rgb | 0x20000000);\n\t\t\tprim->x0 = (short)d2_car_xy[0]; prim->y0 = (short)(d2_car_xy[0] >> 16); prim->x1 = (short)d2_car_xy[1]; prim->y1 = (short)(d2_car_xy[1] >> 16); prim->x2 = (short)d2_car_xy[2]; prim->y2 = (short)(d2_car_xy[2] >> 16);\n\t\t\tZ = botz;\n')
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):
