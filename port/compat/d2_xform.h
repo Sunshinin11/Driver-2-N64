@@ -72,4 +72,23 @@ static inline void d2x_ll_sv(const SVECTOR *v, int *o)
 	o[0] = a1; o[1] = a2; o[2] = a3;
 }
 
+/* Projecao direta de um vertice com a camera atual (D2XCam lida uma vez por funcao com d2x_cam): sx/sy de tela (-1024..1023) e sz
+ * (0..65535), a mesma conta e a mesma divisao do RTPS, sem escrever nada no modelo de registradores. */
+#define D2X_PV(cam, v, sx, sy, sz) do { unsigned int d2x_h_; int d2x_a1_, d2x_a2_, d2x_a3_; \
+	d2x_proj(&(cam), (v)->vx, (v)->vy, (v)->vz, &(sx), &(sy), &(sz), &d2x_h_, &d2x_a1_, &d2x_a2_, &d2x_a3_); } while (0)
+/* NCLIP e OTZ (AVSZ3/AVSZ4) a partir de valores ja projetados */
+static inline int d2x_nclip_xy(int x0, int y0, int x1, int y1, int x2, int y2) { return (x0 * y1) + (x1 * y2) + (x2 * y0) - (x0 * y2) - (x1 * y0) - (x2 * y1); }
+static inline int d2x_otz3(unsigned int z1, unsigned int z2, unsigned int z3)
+{ const long long m = (long long)d2xf.zsf3 * (int)(z1 + z2 + z3); return d2x_clamp((int)(m >> 12), 0, 0xffff); }
+static inline int d2x_otz4(unsigned int z0, unsigned int z1, unsigned int z2, unsigned int z3)
+{ const long long m = (long long)d2xf.zsf4 * (int)(z0 + z1 + z2 + z3); return d2x_clamp((int)(m >> 12), 0, 0xffff); }
+/* saida = (M * v) >> 12 + pos   (equivale a SetRotMatrix(M); SetTransVector(pos); LDV0; RTV0TR; STLVNL; o vetor pos entra como translacao) */
+static inline void d2x_rtv_pos(const MATRIX *M, const VECTOR *pos, const SVECTOR *v, VECTOR *o)
+{
+	const long long vx = v->vx, vy = v->vy, vz = v->vz;
+	o->vx = (int)((((long long)pos->vx << 12) + M->m[0][0] * vx + M->m[0][1] * vy + M->m[0][2] * vz) >> 12);
+	o->vy = (int)((((long long)pos->vy << 12) + M->m[1][0] * vx + M->m[1][1] * vy + M->m[1][2] * vz) >> 12);
+	o->vz = (int)((((long long)pos->vz << 12) + M->m[2][0] * vx + M->m[2][1] * vy + M->m[2][2] * vz) >> 12);
+}
+
 #endif

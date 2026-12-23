@@ -146,6 +146,50 @@ def register(P, R):
           r'(?m)^((?:MATRIX\*|VECTOR\*|SVECTOR\*|int|void)[ \t]+' + _fn + r'\([^\n]*\)\r?\n\{.*?\r?\n\}\r?\n)',
           '', re.S)
 
+    # ---------------- lote 2 (D2-1h..): projecao direta, sem o modelo de registradores (V0..V2/SXY/SZ/MAC) ----------------
+    def PG(path, old, new):
+        """troca 'old' (escrito com os nomes d2x_; casa tambem gte_) por 'new', tolerando CRLF"""
+        rx = re.escape(old).replace('d2x_', '(?:gte|d2x)_').replace('\\\n', '\\r?\\n')
+        R(path, rx, lambda m: new)
+
+    # DisplayDebris (lixo/estilhacos): 3 vertices + o 4o, direto
+    PG('Game/C/debris.c',
+       "\t\td2x_ldv3(&v[0], &v[1], &v[2]);\n\t\td2x_rtpt();\n\n\t\tif (type - 1U < 2)",
+       "\t\t/*d2x-dd*/\n\t\tD2XCam dcam; d2x_cam(&dcam);\n\t\tint sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3; unsigned int sz0, sz1, sz2, sz3;\n\t\tD2X_PV(dcam, &v[0], sx0, sy0, sz0); D2X_PV(dcam, &v[1], sx1, sy1, sz1); D2X_PV(dcam, &v[2], sx2, sy2, sz2);\n\n\t\tif (type - 1U < 2)")
+    PG('Game/C/debris.c',
+       "\t\t\td2x_stsxy3(&poly1->x0, &poly1->x1, &poly1->x2);\n\t\t\td2x_stsz(&z);\n\n\t\t\tif (z > 223)\n\t\t\t{\n\t\t\t\t*(ushort*)&poly1->u0 = *(ushort*)&litter_texture",
+       "\t\t\tpoly1->x0 = (short)sx0; poly1->y0 = (short)sy0; poly1->x1 = (short)sx1; poly1->y1 = (short)sy1; poly1->x2 = (short)sx2; poly1->y2 = (short)sy2;\n\t\t\tz = (int)sz2;\n\n\t\t\tif (z > 223)\n\t\t\t{\n\t\t\t\t*(ushort*)&poly1->u0 = *(ushort*)&litter_texture")
+    PG('Game/C/debris.c',
+       "\t\t\t\td2x_ldv0(&v[3]);\n\t\t\t\td2x_rtps();\n\n\t\t\t\td2x_stsxy(&poly1->x3);",
+       "\t\t\t\tD2X_PV(dcam, &v[3], sx3, sy3, sz3);\n\n\t\t\t\tpoly1->x3 = (short)sx3; poly1->y3 = (short)sy3;")
+    PG('Game/C/debris.c',
+       "\t\t\td2x_stsxy3(&poly->x0, &poly->x1, &poly->x2);\n\t\t\td2x_stsz(&z);\n\n\t\t\tif (z > 223)\n\t\t\t{\n\t\t\t\t*(ushort*)&poly->u0 = *(ushort*)&debris_texture",
+       "\t\t\tpoly->x0 = (short)sx0; poly->y0 = (short)sy0; poly->x1 = (short)sx1; poly->y1 = (short)sy1; poly->x2 = (short)sx2; poly->y2 = (short)sy2;\n\t\t\tz = (int)sz2;\n\n\t\t\tif (z > 223)\n\t\t\t{\n\t\t\t\t*(ushort*)&poly->u0 = *(ushort*)&debris_texture")
+
+    # DrawWheelObject: 4 vertices, NCLIP e OTZ diretos
+    PG('Game/C/cars.c',
+       "\t\td2x_ldv3(&verts[src->v0], &verts[src->v1], &verts[src->v2]);\n\n\t\td2x_rtpt();\n\t\td2x_nclip();\n\n\t\td2x_stopz(&Z);\n\t\td2x_stsxy0(&poly->x0);\n\n\t\td2x_ldv0(&verts[src->v3]);\n\n\t\td2x_rtps();\n\t\td2x_avsz4();\n\n\t\td2x_stotz(&otZ);\n",
+       "\t\t/*d2x-wh*/\n\t\tint wx0, wy0, wx1, wy1, wx2, wy2, wx3, wy3; unsigned int wz0, wz1, wz2, wz3;\n\t\tD2X_PV(wcam, &verts[src->v0], wx0, wy0, wz0); D2X_PV(wcam, &verts[src->v1], wx1, wy1, wz1); D2X_PV(wcam, &verts[src->v2], wx2, wy2, wz2);\n\t\tZ = d2x_nclip_xy(wx0, wy0, wx1, wy1, wx2, wy2);\n\t\tpoly->x0 = (short)wx0; poly->y0 = (short)wy0;\n\t\tD2X_PV(wcam, &verts[src->v3], wx3, wy3, wz3);\n\t\totZ = d2x_otz4(wz0, wz1, wz2, wz3);\n")
+    PG('Game/C/cars.c',
+       "\t\t\td2x_stsxy3(&poly->x1, &poly->x3, &poly->x2);\n\n\t\t\t*(u_short*)&poly->u0 = *(u_short*)&src->uv0;",
+       "\t\t\tpoly->x1 = (short)wx1; poly->y1 = (short)wy1; poly->x3 = (short)wx2; poly->y3 = (short)wy2; poly->x2 = (short)wx3; poly->y2 = (short)wy3;\n\n\t\t\t*(u_short*)&poly->u0 = *(u_short*)&src->uv0;")
+    PG('Game/C/cars.c',
+       "\ti = model->num_polys;\n\n\twhile (i-- != -1)\n\t{\n\t\t/*d2x-wh*/",
+       "\ti = model->num_polys;\n\tD2XCam wcam; d2x_cam(&wcam);\n\n\twhile (i-- != -1)\n\t{\n\t\t/*d2x-wh*/")
+
+    # DrawCarObject: posicao do modelo = M * cog + pos, direto
+    PG('Game/C/cars.c',
+       "\td2x_SetRotMatrix(matrix);\n\td2x_SetTransVector(pos);\n\n\td2x_ldv0(&cog);\n\n\td2x_rtv0tr();\n\n\td2x_stlvnl(&modelLocation);\n\n\td2x_SetTransVector(&modelLocation);\n",
+       "\t/*d2x-co*/\n\td2x_SetRotMatrix(matrix);\n\td2x_rtv_pos(matrix, pos, &cog, &modelLocation);\n\td2x_SetTransVector(&modelLocation);\n")
+
+    # PlotHorizonMDL: projecao do horizonte, direta
+    PG('Game/C/sky.c',
+       "\t\td2x_ldv3(verts, verts+1, verts+2);\n\t\td2x_rtpt();\n\t\td2x_stsxy3(dv, dv+1, dv+2);\n\n\t\tif(count == 15)\n\t\t\td2x_stszotz(&z);\n",
+       "\t\t/*d2x-hz*/\n\t\t{ int hx0, hy0, hx1, hy1, hx2, hy2; unsigned int hz0, hz1, hz2;\n\t\tD2X_PV(hcam, verts, hx0, hy0, hz0); D2X_PV(hcam, verts+1, hx1, hy1, hz1); D2X_PV(hcam, verts+2, hx2, hy2, hz2);\n\t\tdv[0].vx = (short)hx0; dv[0].vy = (short)hy0; dv[1].vx = (short)hx1; dv[1].vy = (short)hy1; dv[2].vx = (short)hx2; dv[2].vy = (short)hy2;\n\t\tif(count == 15)\n\t\t\tz = (int)(hz2 >> 2); }\n")
+    PG('Game/C/sky.c',
+       "\tz = -1;\n\tverts = GET_MODEL_DATA(SVECTOR, model, vertices);\n\tdv = scratchPad_skyVertices;",
+       "\tz = -1;\n\tD2XCam hcam; d2x_cam(&hcam);\n\tverts = GET_MODEL_DATA(SVECTOR, model, vertices);\n\tdv = scratchPad_skyVertices;")
+
 # Arquivos do GTE que foram substituidos por inteiro (port/compat/d2_xf.h): os patches antigos sobre eles deixam de valer.
 GONE = {
     'PsyCross/include/psx/inline_c.h', 'PsyCross/include/psx/gtemac.h', 'PsyCross/include/psx/gtereg.h',
