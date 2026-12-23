@@ -806,3 +806,117 @@ void PlotBuildingModelSubdivNxN(MODEL *model, int rot, _pct *pc, int n)
 	}
 }
 
+
+// PlotModelSubdivNxN (objetos de cenario/pedestres/etc. com subdivisao): mesmo cache de projecao dos predios, sem passar pelos
+// registradores LDV3/RTPT/NCLIP/STOPZ/STSZ3/AVSZ4 do modelo. Mesma ordem de efeitos sobre _pct (colour, scribble, tpage, clut).
+void PlotModelSubdivNxN(MODEL *model, int rot, _pct *pc, int n)
+{
+	int Z, r, pr, nr, opz;
+	int diff, minZ, maxZ;
+	PL_POLYFT4 *polys;
+	u_char ptype;
+	POLY_FT4 *prims;
+	SVECTOR *srcVerts;
+	int combo;
+	MVERTEX5x5 subdiVerts;
+
+	ConvertPolygonTypes(model, pc);
+	srcVerts = GET_MODEL_DATA(SVECTOR, model, vertices);
+	vc_begin(srcVerts);
+	polys = GET_MODEL_DATA(PL_POLYFT4, model, poly_block);
+	combo = combointensity;
+	pr = (rot >> 3) * 4;
+	nr = ((rot + 32 & 63) >> 3) * 4;
+	if (pc->flags & PLOT_TRANSPARENT) combo |= 0x2000000;
+
+	int i = model->num_polys;
+	while (i > 0)
+	{
+		ptype = polys->id & 31;
+		if (ptype != 11 && ptype != 21 && ptype != 23)
+		{
+			polys = (PL_POLYFT4 *)((char *)polys + pc->polySizes[ptype]);
+			i--;
+			continue;
+		}
+		const VCEnt *A = vc_get(polys->v0), *B = vc_get(polys->v1), *C = vc_get(polys->v3);
+		opz = vc_nclip(A->xy, B->xy, C->xy);
+		r = pr;
+		if (pc->flags & (PLOT_INV_CULL | PLOT_NO_CULL))
+		{
+			if (opz < 0) r = nr;
+			if (pc->flags & PLOT_NO_CULL) opz = 1;
+			else opz = -opz;
+		}
+
+		if (ptype == 21 || (pc->flags & PLOT_NO_SHADE))
+			pc->colour = combo & 0x2ffffffU | 0x2c000000;
+		else
+			pc->colour = pc->f4colourTable[r - polys->th & 31];
+
+		if (opz > 0)
+		{
+			pc->scribble[0] = A->z; pc->scribble[1] = B->z; pc->scribble[2] = C->z;
+			pc->tpage = (*pc->ptexture_pages)[polys->texture_set];
+			if ((pc->flags & PLOT_CUSTOM_PALETTE) == 0)
+				pc->clut = (*pc->ptexture_cluts)[polys->texture_set][polys->texture_id];
+
+			minZ = pc->scribble[2];
+			if (pc->scribble[1] < minZ) minZ = pc->scribble[1];
+			if (pc->scribble[0] < minZ) minZ = pc->scribble[0];
+			maxZ = pc->scribble[2];
+			if (maxZ < pc->scribble[1]) maxZ = pc->scribble[1];
+			diff = maxZ - minZ;
+			if (maxZ < pc->scribble[0]) diff = pc->scribble[0] - minZ;
+
+			ushort uv0, uv1, uv2, uv3;
+			if (ptype == 23)
+			{
+				POLYGT4 *pgt4 = (POLYGT4 *)polys;
+				uv0 = *(ushort *)&pgt4->uv0; uv1 = *(ushort *)&pgt4->uv1; uv2 = *(ushort *)&pgt4->uv2; uv3 = *(ushort *)&pgt4->uv3;
+			}
+			else
+			{
+				uv0 = *(ushort *)&polys->uv0; uv1 = *(ushort *)&polys->uv1; uv2 = *(ushort *)&polys->uv2; uv3 = *(ushort *)&polys->uv3;
+			}
+
+			if (n == 0 || diff << 2 <= minZ - 350)
+			{
+				const VCEnt *D = vc_get(polys->v2);
+				prims = (POLY_FT4 *)pc->primptr;
+				d2n_set_ft4(prims);
+				d2_st_b4(&prims->r0, pc->colour);
+				d2_st_ss(&prims->x0, A->xy);
+				d2_st_ss(&prims->x1, B->xy);
+				d2_st_ss(&prims->x2, C->xy);
+				d2_st_ss(&prims->x3, D->xy);
+				Z = vc_avsz4(A->z, B->z, C->z, D->z);
+				prims->tpage = pc->tpage;
+				prims->clut = pc->clut;
+				*(ushort *)&prims->u0 = uv0;
+				*(ushort *)&prims->u1 = uv1;
+				*(ushort *)&prims->u2 = uv3;
+				*(ushort *)&prims->u3 = uv2;
+				addPrim(pc->ot + (Z >> 1), prims);
+				pc->primptr += sizeof(POLY_FT4);
+			}
+			else
+			{
+				r = n;
+				if (n == 1) r = (minZ - 150 < (diff << 1)) ? 4 : 2;
+				copyVector(&subdiVerts.verts[0][0], &srcVerts[polys->v0]);
+				subdiVerts.verts[0][0].uv.val = uv0;
+				copyVector(&subdiVerts.verts[0][1], &srcVerts[polys->v1]);
+				subdiVerts.verts[0][1].uv.val = uv1;
+				copyVector(&subdiVerts.verts[0][2], &srcVerts[polys->v3]);
+				subdiVerts.verts[0][2].uv.val = uv3;
+				copyVector(&subdiVerts.verts[0][3], &srcVerts[polys->v2]);
+				subdiVerts.verts[0][3].uv.val = uv2;
+				makeMesh((MVERTEX(*)[5][5])subdiVerts.verts, r, r);
+				drawMesh((MVERTEX(*)[5][5])subdiVerts.verts, r, r, pc);
+			}
+		}
+		polys = (PL_POLYFT4 *)((char *)polys + pc->polySizes[ptype]);
+		i--;
+	}
+}
