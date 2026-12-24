@@ -478,12 +478,27 @@ void d2_heap_report(const char *tag, int missao, int idx)
 // grava rom:/statehash.bin); palavras com cara de endereco de RAM ficam de fora, porque mudam legitimamente quando os
 // dados trocam de lugar. Com -DD2_STATE_OBJS, tambem um hash por arquivo do jogo a cada passo, para achar o que divergiu.
 #include <stdio.h>
+// 0xBC/0xBE = FT4; 0xC0..0xDF = tile/sprite (0x60..0x7F); 0x80..0x9F = linhas (0x40..0x5F); 0xF0..0xFF = G3/G4/GT4 e 0xE8/0xEA = F4 (0x30..0x3F, 0x28/0x2A)
+static unsigned char s_fold[256];
+static inline unsigned d2_fold_code(unsigned b) { return s_fold[b]; }
+static void d2_fold_init(void)
+{
+    for (unsigned b = 0; b < 256; b++)
+    {
+        unsigned o = b;
+        if (b == 0xBCu || b == 0xBEu) o = b - 0x90u;
+        else if (b >= 0xC0u && b <= 0xDFu) o = b - 0x60u;
+        else if (b >= 0x80u && b <= 0x9Fu) o = b - 0x40u;
+        else if (b >= 0xF0u || b == 0xE8u || b == 0xEAu) o = b - 0xC0u;
+        s_fold[b] = (unsigned char)o;
+    }
+}
 void d2_state_hash(void)
 {
     extern int CameraCnt;
     static unsigned (*ranges)[3]; static int nranges = -1, last = -1;
     if (nranges < 0) {
-        nranges = 0;
+        nranges = 0; d2_fold_init();
         FILE *f = fopen("rom:/statehash.bin", "rb");
         if (f) { fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
                  ranges = malloc(n); nranges = (int)(fread(ranges, 1, n, f) / 12); fclose(f); }
@@ -497,8 +512,8 @@ void d2_state_hash(void)
         for (unsigned i = 0, n = (ranges[r][1] + 3) / 4; i < n; i++) {
             unsigned v = w[i];
             if (v - 0x80000000u < 0x800000u) v = 0;
-            if ((v & 0xFFu) == 0xBCu || (v & 0xFFu) == 0xBEu) v -= 0x90u;   // D2-B4: codigo proprio de FT4 (0xBC/0xBE, no byte baixo do pacote ou no alto da palavra de cor) vale como o 0x2C/0x2E do PS1
-            if ((v >> 24) == 0xBCu || (v >> 24) == 0xBEu) v -= 0x90000000u;
+            v = (v & 0xFFFFFF00u) | d2_fold_code(v & 0xFFu);   // codigos proprios do port (D2-B4..B6) valem como o comando do PS1 equivalente, no byte baixo do pacote ou no alto da palavra de cor
+            v = (v & 0x00FFFFFFu) | (d2_fold_code(v >> 24) << 24);
             h = (h ^ v) * 16777619u;
             ho = (ho ^ v) * 16777619u;
         }
