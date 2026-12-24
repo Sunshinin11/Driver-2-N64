@@ -2795,6 +2795,24 @@ static __attribute__((noinline)) int d2_car_persp_draw(D2CarGT3 *q)
 }
 static __attribute__((noinline)) void persp_off(void)
 { rdpq_mode_persp(false); s_perspOn = false; s_batchKey = -1; }
+// D2-B5: DR_TPAGE (0xA6) e DR_ENV (0xA4) com campos proprios (SetDrawEnv/setDrawTPage em PsyCross): mesma mudanca de estado de d2_native_drawenv, sem decodificar palavras GP0
+static int d2_native_drawenv_own(P_TAG *tag)
+{
+    const unsigned char *b = (const unsigned char *)tag;
+    const int isEnv = b[11] == 0xA4;
+    if (isEnv)
+    {
+        const short *s = (const short *)(b + 12);
+        s_envDirty = true;
+        activeDrawEnv.clip.x = s[0]; activeDrawEnv.clip.y = s[1];
+        activeDrawEnv.clip.w = s[2] - activeDrawEnv.clip.x; activeDrawEnv.clip.h = s[3] - activeDrawEnv.clip.y;
+        activeDrawEnv.ofs[0] = s[4]; activeDrawEnv.ofs[1] = s[5];
+        activeDrawEnv.tw.w = b[24]; activeDrawEnv.tw.h = b[25]; activeDrawEnv.tw.x = b[26]; activeDrawEnv.tw.y = b[27];
+    }
+    activeDrawEnv.tpage = *(const unsigned short *)(b + 8);
+    activeDrawEnv.dtd = b[10] & 1; activeDrawEnv.dfe = (b[10] >> 1) & 1;
+    return isEnv ? 5 : 1;
+}
 extern "C" int d2_native_dispatch(P_TAG *tag)
 {
 #if D2_LOG
@@ -2821,6 +2839,7 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
     { const int c = tag->code; tag->code = (uint8_t)(c - 0x60); const int n = d2_native_rect(tag); tag->code = (uint8_t)c; return n; }
     if (tag->code >= 0x80 && tag->code < 0xA0)   // D2-B5: linha propria (0x80..0x9F = 0x40..0x5F)
     { const int c = tag->code; tag->code = (uint8_t)(c - 0x40); const int n = d2_native_line(tag); tag->code = (uint8_t)c; return n; }
+    if (tag->code == 0xA4 || tag->code == 0xA6) return d2_native_drawenv_own(tag);
     if (tag->code >= 0xF0 || tag->code == 0xE8 || tag->code == 0xEA)   // D2-B5: F4/G3/GT3/G4/GT4 proprios (codigo PS1 + 0xC0)
     { s_nDirect++; return d2_direct_poly_c(tag, tag->code - 0xC0); }
     const int type = tag->code & 0xF0;

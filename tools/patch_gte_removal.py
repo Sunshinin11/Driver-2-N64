@@ -176,6 +176,26 @@ def register(P, R):
     R('Game/C/debris.c', r'\| 0x3c000000 \|', r'| 0xfc000000 |')
     R('Game/C/shadow.c', r"spolys->code = '2';", r"spolys->code = 0xf2;")
 
+    # D2-B5 fatia 2b: DR_TPAGE (0xA6) e DR_ENV (0xA4) com campos proprios (sem palavras de comando GP0 0xE1..0xE5); DR_MODE/DR_AREA seguem GP0
+    R('PsyCross/include/psx/libgpu.h', r'(#define setDrawTPage\(p, dfe, dtd, tpage\)\t\\\n)\t\tsetlen\(p, 1\),\t\\\n\t\t\(\(p\)->code\[0\] = PSX_LEW\(_get_mode\(dfe, dtd, tpage\)\)\)',
+      'static inline void d2_set_tpage_pkt(void *p, int dfe, int dtd, int tpage) { unsigned char *b = (unsigned char *)p; *(unsigned short *)(b + 8) = (unsigned short)(tpage & 0x1ff); b[10] = (unsigned char)((dtd ? 1 : 0) | (dfe ? 2 : 0)); b[11] = 0xA6; }\n'
+      + r'\1' + '\t\tsetlen(p, 1),\t\\\n\t\td2_set_tpage_pkt(p, dfe, dtd, tpage)')
+    R('PsyCross/src/psx/LIBGPU.C', r'void SetDrawEnv\(DR_ENV\* dr_env, DRAWENV\* env\)\n\{.*?\n\tsetlen\(dr_env, 5\);\n\}',
+      lambda m: """void SetDrawEnv(DR_ENV* dr_env, DRAWENV* env)
+{
+	/* D2-B5: campos proprios, sem palavras de comando GP0 (decodificados em d2_native_drawenv_own) */
+	unsigned char *b = (unsigned char *)dr_env;
+	*(unsigned short *)(b + 8) = (unsigned short)(env->tpage & 0x1FF); b[10] = (unsigned char)((env->dtd != 0 ? 1 : 0) | (env->dfe != 0 ? 2 : 0)); b[11] = 0xA4;
+	short *s = (short *)(b + 12);
+	s[0] = (short)(env->clip.x & 0x3FF); s[1] = (short)(env->clip.y & 0x3FF);
+	s[2] = (short)((env->clip.x + env->clip.w - 1) & 0x3FF); s[3] = (short)((env->clip.y + env->clip.h - 1) & 0x3FF);
+	s[4] = (short)(env->ofs[0] & 0x7FF); s[5] = (short)(env->ofs[1] & 0x3FF);
+	b[24] = (unsigned char)(((256 - env->tw.w) >> 3) & 0x1F); b[25] = (unsigned char)(((256 - env->tw.h) >> 3) & 0x1F);
+	b[26] = (unsigned char)((env->tw.x >> 3) & 0x1F); b[27] = (unsigned char)((env->tw.y >> 3) & 0x1F);
+
+	setlen(dr_env, 5);
+}""", re.S)
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):
