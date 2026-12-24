@@ -130,15 +130,45 @@ extern "C" void d2_vp_kick(void)
 }
 // DrawAllBuildings liga o uso so enquanto desenha (os pedidos ficam na ordem em que ele desenha)
 extern "C" void d2_vp_use(int on) { s_vpOn = on && s_vpN > 0; }
+// camera do modelo: a D2XCam explicita do site de desenho (d2_drawcam) ou, onde ainda nao ha, o estado antigo d2xf
+// (-DD2_CAM_CHECK: conta quantas cargas usam a camera explicita x o estado antigo e, enquanto os sites tambem escrevem em d2xf, confere os dois)
+#ifdef D2_CAM_CHECK
+extern "C" void debugf(const char *fmt, ...);
+static unsigned s_ccN, s_ccBad, s_ccNull;
+#endif
+static inline void vc_cam_load(void)
+{
+	if (d2_drawcam)
+	{
+		s_vcCam0 = *d2_drawcam;
+#ifdef D2_CAM_CHECK
+		D2XCam g; d2x_cam(&g);
+		const int *a = &g.r11, *b = &s_vcCam0.r11;
+		int d = 0;
+		for (int k = 0; k < 9; k++) d |= a[k] ^ b[k];
+		d |= (g.tx != s_vcCam0.tx) | (g.ty != s_vcCam0.ty) | (g.tz != s_vcCam0.tz) | (g.ofx != s_vcCam0.ofx) | (g.ofy != s_vcCam0.ofy) | (g.h != s_vcCam0.h);
+		s_ccN++; if (d) s_ccBad++;
+		if (!(s_ccN & 0x3fff)) debugf("[camchk] n=%u ruins=%u sem_cam=%u\n", s_ccN, s_ccBad, s_ccNull);
+#endif
+	}
+	else
+	{
+		d2x_cam(&s_vcCam0);
+#ifdef D2_CAM_CHECK
+		s_ccN++; s_ccNull++;
+#endif
+	}
+}
 // o predio pedido com a camera atual do GTE (rotacao, translacao, H e deslocamento identicos), ou nullptr
 static const VCEnt *vp_find(const SVECTOR *src)
 {
-	if (d2xf.h != s_vpH || d2xf.ofx != s_vpOfx || d2xf.ofy != s_vpOfy) return nullptr;
-	const short *r = &d2xf.rot[0][0];
+	if (s_vcCam0.h != s_vpH || s_vcCam0.ofx != s_vpOfx || s_vcCam0.ofy != s_vpOfy) return nullptr;
+	const int *r = &s_vcCam0.r11;
+	const int ct0 = (int)(s_vcCam0.tx >> 12), ct1 = (int)(s_vcCam0.ty >> 12), ct2 = (int)(s_vcCam0.tz >> 12);
 	for (int k = s_vpPos; k < s_vpN && k < s_vpPos + 8; k++)
 	{
 		const VPSlot &sl = s_vp[k];
-		if (sl.src != src || sl.tr[0] != d2xf.tr[0] || sl.tr[1] != d2xf.tr[1] || sl.tr[2] != d2xf.tr[2]) continue;
+		if (sl.src != src || sl.tr[0] != ct0 || sl.tr[1] != ct1 || sl.tr[2] != ct2) continue;
 		int d = 0;
 		for (int q = 0; q < 9; q++) d |= sl.rot[q] ^ r[q];
 		if (d) continue;
@@ -165,7 +195,7 @@ static const VCEnt *vp_find(const SVECTOR *src)
 static inline void vc_begin(const SVECTOR *src)
 {
 	s_vcSrc = src;
-	d2x_cam(&s_vcCam0);                  // (o caminho subdividido projeta na CPU com esta camera mesmo quando o modelo veio do RSP)
+	vc_cam_load();                  // (o caminho subdividido projeta na CPU com esta camera mesmo quando o modelo veio do RSP)
 #ifdef D2_RSP_PROJ
 	if (__builtin_expect(s_vpOn, 0))
 	{
@@ -500,7 +530,7 @@ void Tile1x1Lit(MODEL *model)
 static const unsigned char s_meshMap[4][4] = { { 0, 1, 2, 3 }, { 1, 4, 3, 5 }, { 3, 5, 6, 7 }, { 2, 3, 8, 6 } };
 static inline void mesh_project(MVERTEX (*VSP)[5][5], int numPolys, unsigned int *xy, unsigned int *z, short (*cam)[3], const MVERTEX **src)
 {
-	d2x_cam(&s_vcCam0);
+	vc_cam_load();
 	if (numPolys == 1)
 	{
 		for (int k = 0; k < 4; k++) { src[k] = &(*VSP)[0][k]; vc_proj((const SVECTOR *)src[k], &xy[k], &z[k], cam ? cam[k] : 0); }
@@ -599,7 +629,7 @@ static void draw_mesh(MVERTEX (*VSP)[5][5], int n, _pct *pc,
 // proximo e a extensao de UV cabe na janela de 64 texels; devolve 1 nesse caso (4 projecoes em vez de 9 + malha + 4 quads).
 int d2_ground_single_ok(MVERTEX (*VSP)[5][5])
 {
-	d2x_cam(&s_vcCam0);
+	vc_cam_load();
 	const unsigned int near = d2xf.h / 2 + 1;
 	int umin = 255, umax = 0, vmin = 255, vmax = 0;
 	s_ground_single_cached = 0;
@@ -705,7 +735,7 @@ void PlotBuildingModel(MODEL *model, int rot, _pct *pc)
 	ConvertPolygonTypes(model, pc);
 	r = (rot >> 3) * 4;
 #if defined(D2_DIST_BAL) && defined(D2_FLAT_DIST)   // opt-in: predios distantes sem textura (rejeitado visualmente)
-	const bool far = d2xf.tr[2] > D2_FLAT_DIST;   // profundidade do predio (translacao ja na camera)
+	const bool far = (int)(s_vcCam0.tz >> 12) > D2_FLAT_DIST;   // profundidade do predio (translacao ja na camera)
 #endif
 
 	i = model->num_polys;

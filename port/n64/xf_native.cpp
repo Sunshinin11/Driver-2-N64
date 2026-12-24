@@ -5,6 +5,7 @@
 
 extern "C" {
 D2XF d2xf;
+const D2XCam *d2_drawcam = 0;
 
 // Tabela do metodo UNR da divisao do GTE (copia da de PsyX_GTE.cpp), usada pelo projecao nativa (port/compat/d2_xf.h)
 const unsigned char d2_unr_table[257] = {

@@ -83,6 +83,33 @@ static inline void d2x_cam_mv(D2XCam *c, const MATRIX *m, const VECTOR *t)
 	c->r31 = m->m[2][0]; c->r32 = m->m[2][1]; c->r33 = m->m[2][2];
 	c->tx = (long long)t->vx << 12; c->ty = (long long)t->vy << 12; c->tz = (long long)t->vz << 12;
 }
+/* camera explicita dos desenhos de predios/chao/modelos: o site que monta a camera aponta d2_drawcam para uma D2XCam local enquanto o
+ * desenho dura (nullptr = ainda le o estado antigo d2xf). */
+#ifdef __cplusplus
+extern "C" { extern const D2XCam *d2_drawcam; }
+#else
+extern const D2XCam *d2_drawcam;
+#endif
+static inline void d2x_cam_set_rot(D2XCam *c, const void *m)
+{
+	const short *s = (const short *)m;
+	c->r11 = s[0]; c->r12 = s[1]; c->r13 = s[2]; c->r21 = s[3]; c->r22 = s[4]; c->r23 = s[5]; c->r31 = s[6]; c->r32 = s[7]; c->r33 = s[8];
+}
+static inline void d2x_cam_set_tr(D2XCam *c, const VECTOR *t) { c->tx = (long long)t->vx << 12; c->ty = (long long)t->vy << 12; c->tz = (long long)t->vz << 12; }
+static inline void d2x_cam_rt(D2XCam *c, const void *m, const int *t)
+{
+	d2x_cam_set_rot(c, m);
+	c->tx = (long long)t[0] << 12; c->ty = (long long)t[1] << 12; c->tz = (long long)t[2] << 12;
+	c->ofx = d2xf.ofx; c->ofy = d2xf.ofy; c->h = d2xf.h;
+}
+/* camera local so com o viewport (H, offset de tela): a rotacao e a translacao entram depois (Apply_InvCamera, RenderModel etc.) */
+static inline void d2x_cam_vp(D2XCam *c)
+{
+	c->r11 = c->r12 = c->r13 = c->r21 = c->r22 = c->r23 = c->r31 = c->r32 = c->r33 = 0; c->tx = c->ty = c->tz = 0;
+	c->ofx = d2xf.ofx; c->ofy = d2xf.ofy; c->h = d2xf.h;
+}
+/* camera atual do desenho: a explicita (d2_drawcam) quando ha, senao o estado antigo */
+static inline void d2x_cam_get(D2XCam *c) { if (d2_drawcam) *c = *d2_drawcam; else d2x_cam(c); }
 #define D2X_PV(cam, v, sx, sy, sz) do { unsigned int d2x_h_; int d2x_a1_, d2x_a2_, d2x_a3_; \
 	d2x_proj(&(cam), (v)->vx, (v)->vy, (v)->vz, &(sx), &(sy), &(sz), &d2x_h_, &d2x_a1_, &d2x_a2_, &d2x_a3_); } while (0)
 /* vertice no espaco da camera (IR1..IR3 do RTPS, saturados em 16 bits), para as luzes dinamicas: so a conta, sem registrador */

@@ -371,6 +371,57 @@ def register(P, R):
     for _a, _b in (('&MapMesh[i][j], &MapMeshO[i][j]', 'MapMesh'), ('&mesh[count], &meshO[count]', 'mesh'), ('&tempVector, pOverheadMapPosition', 'tv'), ('&pos, out', 'pos')):
         P('Game/C/overmap.c', "RotTrans(" + _a + ", &flag);", "d2x_rtv_pos(&d2_ovMat, &d2_ovTr, " + _a + "); flag = 0; /*d2x-ov*/")
 
+    # D2-B8 item 3 (lote 4): rotacao de ponto pela matriz da tabela direto (d2x_rt_sv), sem SetRotMatrix/ldv0/rtv0/stsv
+    R('Game/C/debris.c', r'\t\td2x_SetRotMatrix\(&matrixtable\[angle\]\);\r?\n\t\td2x_ldv0\(&pos\);\r?\n\r?\n\t\td2x_rtv0\(\);\r?\n\r?\n\t\td2x_stsv\(&pos\);\r?\n', '\t\td2x_rt_sv((const MATRIX *)&matrixtable[angle], &pos, &pos); /*d2x*/\n')
+    P('Game/C/motion_c.c', "\t\td2x_SetRotMatrix(&matrixtable[((pPed->dir.vy) / 64) & 0x3F]);\n\n\t\td2x_ldv0(vert1);\n\t\td2x_rtv0();\n\n\t\td2x_stsv(&headpos);\n", "\t\td2x_rt_sv((const MATRIX *)&matrixtable[((pPed->dir.vy) / 64) & 0x3F], vert1, &headpos); /*d2x*/\n")
+
+    # D2-B8 item 3 (lote 6): D2XCam explicita para a cadeia de predios/chao (DrawAllBuildings, DrawTILES) e RenderModel.
+    # d2_drawcam aponta a camera local enquanto o desenho dura (nullptr = ainda le o estado antigo d2xf). Apply_InvCamera* preenche a camera.
+    P('Game/ASM/rndrasm.h', "extern int Apply_InvCameraMatrixAndSetMatrix(VECTOR_NOPAD* pos, MATRIX2* mtx);",
+      "extern int Apply_InvCameraMatrixAndSetMatrix(VECTOR_NOPAD* pos, MATRIX2* mtx, D2XCam* cam = 0); /*d2x-c6*/")
+    R('Game/ASM/rndrasm.h', r'extern int Apply_InvCameraMatrixSetTrans\(VECTOR_NOPAD\* pos\);', 'struct D2XCam;\nextern int Apply_InvCameraMatrixSetTrans(VECTOR_NOPAD* pos, D2XCam* cam = 0); /*d2x-c6*/')
+    P('Game/ASM/rndrasm.c', "int Apply_InvCameraMatrixSetTrans(VECTOR_NOPAD* pos)\n", "int Apply_InvCameraMatrixSetTrans(VECTOR_NOPAD* pos, D2XCam* cam)\n")
+    P('Game/ASM/rndrasm.c', "int Apply_InvCameraMatrixAndSetMatrix(VECTOR_NOPAD* pos, MATRIX2* mtx)\n", "int Apply_InvCameraMatrixAndSetMatrix(VECTOR_NOPAD* pos, MATRIX2* mtx, D2XCam* cam)\n")
+    P('Game/ASM/rndrasm.c', "\td2x_SetTransVector(&vec);\n\n\tif (vec.vx >> 1 < 0)", "\tif (cam) d2x_cam_set_tr(cam, &vec); else d2x_SetTransVector(&vec); /*d2x-c9*/\n\n\tif (vec.vx >> 1 < 0)")
+    P('Game/ASM/rndrasm.c', "\td2x_SetRotMatrix(mtx);\n\td2x_SetTransVector(&vec);\n", "\tif (cam) { d2x_cam_set_rot(cam, mtx); d2x_cam_set_tr(cam, &vec); } else { d2x_SetRotMatrix(mtx); d2x_SetTransVector(&vec); } /*d2x-c9*/\n")
+    # DrawAllBuildings
+    P('Game/C/draw.c', "\tprev_mat = -1;\n\t\n\tfor (i = 0; i < 8; i++)", "\tprev_mat = -1;\n\tD2XCam bcam; d2x_cam_vp(&bcam); d2_drawcam = &bcam; /*d2x-c9*/\n\t\n\tfor (i = 0; i < 8; i++)")
+    P('Game/C/draw.c', "\t\t\tZ = Apply_InvCameraMatrixSetTrans(&cop->pos);\n\t\t}\n\t\telse\n\t\t{\n\t\t\tZ = Apply_InvCameraMatrixAndSetMatrix(&cop->pos, &CompoundMatrix[prev_mat = mat]);",
+      "\t\t\tZ = Apply_InvCameraMatrixSetTrans(&cop->pos, &bcam);\n\t\t}\n\t\telse\n\t\t{\n\t\t\tZ = Apply_InvCameraMatrixAndSetMatrix(&cop->pos, &CompoundMatrix[prev_mat = mat], &bcam);")
+    P('Game/C/draw.c', "d2_t3d_queue_building(t3dIdx, cop->yang, Z, d2xf.tr[0], d2xf.tr[1], d2xf.tr[2]);", "d2_t3d_queue_building(t3dIdx, cop->yang, Z, (int)(bcam.tx >> 12), (int)(bcam.ty >> 12), (int)(bcam.tz >> 12));")
+    P('Game/C/draw.c', "\t// advance primitive buffer\n\tcurrent->primptr = plotContext.primptr;\n#ifdef D2_RSP_PROJ\n\td2_vp_use(0);\n#endif\n\n\treturn 0;", "\t// advance primitive buffer\n\tcurrent->primptr = plotContext.primptr;\n#ifdef D2_RSP_PROJ\n\td2_vp_use(0);\n#endif\n\td2_drawcam = 0; /*d2x-c6*/\n\n\treturn 0;")
+    # DrawTILES
+    P('Game/C/tile.c', "\tprevious_matrix = -1;\n\n\tif (gWeather - 1U < 2)", "\tprevious_matrix = -1;\n\tD2XCam dtcam; d2x_cam_vp(&dtcam); d2_drawcam = &dtcam; /*d2x-c9*/\n\n\tif (gWeather - 1U < 2)")
+    P('Game/C/tile.c', "Z = Apply_InvCameraMatrixSetTrans((VECTOR_NOPAD *)plotContext.scribble);", "Z = Apply_InvCameraMatrixSetTrans((VECTOR_NOPAD *)plotContext.scribble, &dtcam);")
+    P('Game/C/tile.c', "Z = Apply_InvCameraMatrixAndSetMatrix((VECTOR_NOPAD *)plotContext.scribble, &CompoundMatrix[previous_matrix = yang]);", "Z = Apply_InvCameraMatrixAndSetMatrix((VECTOR_NOPAD *)plotContext.scribble, &CompoundMatrix[previous_matrix = yang], &dtcam);")
+    P('Game/C/tile.c', "d2_t3d_queue_tile(t3dIdx, yang, Z, d2xf.tr[0], d2xf.tr[1], d2xf.tr[2]);", "d2_t3d_queue_tile(t3dIdx, yang, Z, (int)(dtcam.tx >> 12), (int)(dtcam.ty >> 12), (int)(dtcam.tz >> 12));")
+    P('Game/C/tile.c', "#endif // DYNAMIC_LIGHTING\n\t\t}\n\t}\n\tcurrent->primptr = plotContext.primptr;\n}", "#endif // DYNAMIC_LIGHTING\n\t\t}\n\t}\n\tcurrent->primptr = plotContext.primptr;\n\td2_drawcam = 0; /*d2x-c6*/\n}")
+    # RenderModel
+    R('Game/C/draw.c', r'(void RenderModel\(MODEL\* model, MATRIX\* matrix, VECTOR\* pos, int zBias, int flags, int subdiv, int nrot\)\r?\n\{\r?\n\tint i;\r?\n)(?!\tD2XCam rcam)',
+      r'\1\tD2XCam rcam; /*d2x-c6*/\n')
+    R('Game/C/draw.c', r'(\t\t(?:gte_|d2x_)?SetRotMatrix\(&comb\);\r?\n)(\t\}\r?\n\r?\n\tzBias /= 8;)', r'\1\t\td2x_cam_rt(&rcam, &comb, (const int *)pos); /*d2x-c6*/\n\t}\n\telse d2x_cam(&rcam);\n\td2_drawcam = &rcam;\n\n\tzBias /= 8;')
+    P('Game/C/draw.c', "\t\tPlotModelSubdivNxN(model, nrot, &plotContext, subdiv);\n\t}\n\n\t// advance primitive buffer\n\tcurrent->primptr = plotContext.primptr;\n}", "\t\tPlotModelSubdivNxN(model, nrot, &plotContext, subdiv);\n\t}\n\n\t// advance primitive buffer\n\tcurrent->primptr = plotContext.primptr;\n\td2_drawcam = 0; /*d2x-c6*/\n}")
+
+    # D2-B8 item 3 (lote 7): camera explicita em DrawSprites (face_camera / shadowMatrix) e PlaceShadowForCar
+    P('Game/C/draw.c', "\tplotContext.current = current;\n\n\tlist = sprites;\n\tnumShadows = 0;\n", "\tplotContext.current = current;\n\tD2XCam scam; d2x_cam_vp(&scam); d2_drawcam = &scam; /*d2x-c9*/\n\n\tlist = sprites;\n\tnumShadows = 0;\n")
+    P('Game/C/draw.c', "z = Apply_InvCameraMatrixAndSetMatrix((VECTOR_NOPAD*)plotContext.scribble, (MATRIX2*)&face_camera);", "z = Apply_InvCameraMatrixAndSetMatrix((VECTOR_NOPAD*)plotContext.scribble, (MATRIX2*)&face_camera, &scam);")
+    P('Game/C/draw.c', "\t\t\td2x_SetRotMatrix(&shadowMatrix);\n\n\t\t\taddSubdivSpriteShadow", "\t\t\td2x_SetRotMatrix(&shadowMatrix);\n\t\t\td2x_cam_set_rot(&scam, &shadowMatrix); /*d2x-c7*/\n\n\t\t\taddSubdivSpriteShadow")
+    P('Game/C/draw.c', "\t\t\td2x_SetRotMatrix(&face_camera);\n\n\t\t\tnumShadows++;", "\t\t\td2x_SetRotMatrix(&face_camera);\n\t\t\td2x_cam_set_rot(&scam, &face_camera); /*d2x-c7*/\n\n\t\t\tnumShadows++;")
+    P('Game/C/draw.c', "\t\t\tnumShadows++;\n\t\t}\n\t}\n\tcurrent->primptr = plotContext.primptr;\n}", "\t\t\tnumShadows++;\n\t\t}\n\t}\n\tcurrent->primptr = plotContext.primptr;\n\td2_drawcam = 0; /*d2x-c7*/\n}")
+    P('Game/C/shadow.c', "\td2x_SetTransVector(&dummy);\n\td2x_SetRotMatrix(&inv_camera_matrix);\n\n\tplotContext.primptr = current->primptr;", "\td2x_SetTransVector(&dummy);\n\td2x_SetRotMatrix(&inv_camera_matrix);\n\tD2XCam shcam; d2x_cam_rt(&shcam, &inv_camera_matrix, (const int *)&dummy); d2_drawcam = &shcam; /*d2x-c7*/\n\n\tplotContext.primptr = current->primptr;")
+    P('Game/C/shadow.c', "\tdrawMesh((MVERTEX(*)[5][5])subdivVerts, subdiv, subdiv, &plotContext);\n\n\tcurrent->primptr = plotContext.primptr;\n}", "\tdrawMesh((MVERTEX(*)[5][5])subdivVerts, subdiv, subdiv, &plotContext);\n\td2_drawcam = 0; /*d2x-c7*/\n\n\tcurrent->primptr = plotContext.primptr;\n}")
+
+    # D2-B8 item 3 (lote 8): carros (DrawCarObject -> plotCarPoly*), DisplayDebris com camera como parametro, InitFXPos sem estado
+    P('Game/C/cars.c', "\td2x_SetTransVector(&modelLocation);\n\n\tplotNewCarModel(car, palette);\n}", "\td2x_SetTransVector(&modelLocation);\n\tD2XCam ccam; d2x_cam_rt(&ccam, matrix, (const int *)&modelLocation); d2_drawcam = &ccam; /*d2x-c8*/\n\n\tplotNewCarModel(car, palette);\n\td2_drawcam = 0;\n}")
+    P('Game/C/cars.c', "SVECTOR tmpPos; D2XCam lcam; d2x_cam(&lcam);", "SVECTOR tmpPos; D2XCam lcam; d2x_cam_get(&lcam); /*d2x-c8*/")
+    P('Game/C/debris.c', "void DisplayDebris(DEBRIS *debris, char type)\n{", "void DisplayDebris(DEBRIS *debris, char type, const D2XCam *dcamp)\n{")
+    P('Game/C/debris.c', "\t\tD2XCam dcam; d2x_cam(&dcam);\n\t\tint sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3; unsigned int sz0, sz1, sz2, sz3;\n\t\tD2X_PV(dcam, &v[0], sx0, sy0, sz0);", "\t\tconst D2XCam &dcam = *dcamp; /*d2x-c8*/\n\t\tint sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3; unsigned int sz0, sz1, sz2, sz3;\n\t\tD2X_PV(dcam, &v[0], sx0, sy0, sz0);")
+    P('Game/C/debris.c', "\td2x_SetTransVector(&dummy);\n\n\tdb = debris;\n\ti = next_debris;", "\td2x_SetTransVector(&dummy);\n\tD2XCam hcam; d2x_cam_rt(&hcam, &inv_camera_matrix, (const int *)&dummy); /*d2x-c8*/\n\n\tdb = debris;\n\ti = next_debris;")
+    P('Game/C/debris.c', "DisplayDebris(db, 0);", "DisplayDebris(db, 0, &hcam);")
+    P('Game/C/debris.c', "DisplayDebris((DEBRIS *)lf, lf->type);", "DisplayDebris((DEBRIS *)lf, lf->type, &hcam);")
+    R('Game/C/debris.c', r'(void InitFXPos\(VECTOR \*vec, SVECTOR \*svec, CAR_DATA \*cp\)\r?\n\{\r?\n)\tSVECTOR svectmp;\r?\n\r?\n\t(?:gte|d2x)_SetRotMatrix\(&cp->hd\.drawCarMat\);\r?\n\t(?:gte|d2x)_SetTransVector\(vec\);\r?\n\r?\n\t(?:gte|d2x)_ldv0\(svec\);\r?\n\r?\n\t(?:gte|d2x)_rtv0tr\(\);\r?\n\r?\n\t(?:gte|d2x)_stlvnl\(vec\);\r?\n',
+      r'\1\td2x_rtv_pos(&cp->hd.drawCarMat, vec, svec, vec); /*d2x-c8*/\n')
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):
