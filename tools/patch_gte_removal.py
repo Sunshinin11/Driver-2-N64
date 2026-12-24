@@ -165,6 +165,11 @@ def register(P, R):
         R('Game/C/' + _f, r'0x2[cC]((?:0{6})|(?:808080))(?![0-9a-fA-F])', r'0xBC\1')
         R('Game/C/' + _f, r'0x2[eE]000000(?![0-9a-fA-F])', r'0xBE000000')
 
+    # D2-B5: tile/sprite (0x60..0x7C -> 0xC0..0xDC) e linhas (0x40..0x5C -> 0x80..0x9C) nascem como pacotes proprios; setSemiTrans/setShadeTex seguem ligando os bits 1/0
+    for _m, _old, _new in (('setSprt8', '74', 'd4'), ('setSprt16', '7c', 'dc'), ('setSprt', '64', 'c4'), ('setTile1', '68', 'c8'), ('setTile8', '70', 'd0'), ('setTile16', '78', 'd8'), ('setTile', '60', 'c0'),
+                           ('setLineF2', '40', '80'), ('setLineG2', '50', '90'), ('setLineF3', '48', '88'), ('setLineG3', '58', '98'), ('setLineF4', '4c', '8c'), ('setLineG4', '5c', '9c')):
+        R('PsyCross/include/psx/libgpu.h', r'(#define ' + _m + r'\(p\)\s+setlen\(p, \d+\),\s+setcode\(p, )0x' + _old + r'\)', r'\g<1>0x' + _new + ')')
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):

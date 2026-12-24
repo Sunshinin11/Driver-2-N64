@@ -2817,6 +2817,10 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
     if (tag->code == D2_FT4S_CODE) { s_nDirect++; return d2_direct_poly_c(tag, 0x2E); }   // FT4 semitransparente (setSemiTrans liga o bit 1 de 0xBC)
     if (tag->code == D2_CARFT3_CODE) { s_nDirect++; return d2_direct_poly_c(tag, 0x24); }
     if (tag->code == D2_CARF3_CODE) { s_nDirect++; return d2_direct_poly_c(tag, 0x20); }
+    if (tag->code >= 0xC0 && tag->code < 0xE0)   // D2-B5: tile/sprite proprio (0xC0..0xDF = 0x60..0x7F do PS1), o pacote fica como nasceu
+    { const int c = tag->code; tag->code = (uint8_t)(c - 0x60); const int n = d2_native_rect(tag); tag->code = (uint8_t)c; return n; }
+    if (tag->code >= 0x80 && tag->code < 0xA0)   // D2-B5: linha propria (0x80..0x9F = 0x40..0x5F)
+    { const int c = tag->code; tag->code = (uint8_t)(c - 0x40); const int n = d2_native_line(tag); tag->code = (uint8_t)c; return n; }
     const int type = tag->code & 0xF0;
     if (__builtin_expect(type == 0x20 || type == 0x30, 1)) { s_nDirect++; return d2_direct_poly(tag); }
     if (type == 0xE0) return d2_native_drawenv(tag);
