@@ -1270,6 +1270,14 @@ P('Game/C/spool.c',
   "#undef SPL_READ\n\t}\n\n\tspoolcounter = 0;\n\tspoolpos_reading = 0;\n\tspoolactive = 0;\n",
   "#undef SPL_READ\n\t}\n\n#ifdef D2_N64\n\td2_spool_slice_end(d2Done);\n#endif\n\tspoolcounter = 0;\n\tspoolpos_reading = 0;\n\tspoolactive = 0;\n")
 
+# ---- contagem de pacotes por arquivo de origem (so em D2_LOG=1; sem efeito no build normal) ----
+R('PsyCross/include/psx/libgpu.h',
+  r'(^#define set(?:Poly|Sprt|Tile|Line)\w+\(p\)[^\n]*?setcode\(p, (0x[0-9a-f]+)\))(?!, D2_PKS)', r'\1, D2_PKS(\2)', re.M)
+P('PsyCross/include/psx/libgpu.h',
+  "/*\tPrimitive \tLentgh\t\tCode\t\t\t\t*/",
+  "/*D2_PKS_DEF*/\n#if defined(D2_LOG) && D2_LOG\n#ifdef __cplusplus\nextern \"C\"\n#endif\nvoid d2_pks(const char *f, int l, int c);\n#define D2_PKS(c) d2_pks(__FILE__, __LINE__, c)\n#else\n#define D2_PKS(c) ((void)0)\n#endif\n/*\tPrimitive \tLentgh\t\tCode\t\t\t\t*/")
+
+
 def prune():
     import shutil
     for d in patch_gpu_native.DEAD:

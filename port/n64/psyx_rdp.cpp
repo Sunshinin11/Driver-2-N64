@@ -883,6 +883,17 @@ static TexSlot s_winTag;
 #ifndef D2_WINALIGN
 #define D2_WINALIGN 16
 #endif
+#if D2_LOG
+static unsigned int s_codeHist[256];
+struct D2Pks { const char *f; int line, c; unsigned n; };
+static D2Pks s_pks[200]; static int s_pksN;
+extern "C" void d2_pks(const char *f, int line, int c)
+{
+    int i = 0; while (i < s_pksN && !(s_pks[i].line == line && s_pks[i].c == c && s_pks[i].f == f)) i++;
+    if (i == s_pksN) { if (s_pksN >= 200) return; s_pks[i].f = f; s_pks[i].line = line; s_pks[i].c = c; s_pksN++; }
+    s_pks[i].n++;
+}
+#endif
 static unsigned int s_tkGround, s_tkFt4, s_tkDirect, s_nGround, s_nFt4, s_nDirect, s_nCarQ;
 static unsigned int s_dbgMissPage, s_dbgMissRange, s_dbgBigW, s_dbgBigH;
 static bool upload_pal(int clut);
@@ -1455,6 +1466,11 @@ void PsyX_EndScene(void)
 #endif
             debugf("[janela] missPagina=%u missFaixa=%u w>32=%u h>32=%u (por quadro)\n", s_dbgMissPage / 300, s_dbgMissRange / 300, s_dbgBigW / 300, s_dbgBigH / 300); s_dbgMissPage = s_dbgMissRange = s_dbgBigW = s_dbgBigH = 0;
             debugf("[prims] chao n=%u tk=%u | ft4 n=%u tk=%u | direto n=%u tk=%u carro-persp n=%u (por quadro; tk=ticks)\n", s_nGround / 300, s_tkGround / 300, s_nFt4 / 300, s_tkFt4 / 300, s_nDirect / 300, s_tkDirect / 300, s_nCarQ / 300);
+#if D2_LOG
+            { char b[600]; int o = 0; for (int c = 0; c < 256 && o < 560; c++) if (s_codeHist[c] >= 300) { o += snprintf(b + o, 40, " %02x=%u", c, s_codeHist[c] / 300); } else if (s_codeHist[c]) { o += snprintf(b + o, 40, " %02x=<1", c); }
+              debugf("[codes]%s\n", b); memset(s_codeHist, 0, sizeof s_codeHist);
+              for (int i = 0; i < s_pksN; i++) { if (s_pks[i].n >= 300) { const char *fn = s_pks[i].f, *sl = strrchr(fn, '/'); debugf("[pks] %s:%d %02x=%u\n", sl ? sl + 1 : fn, s_pks[i].line, s_pks[i].c, s_pks[i].n / 300); } s_pks[i].n = 0; } }
+#endif
             s_tkGround = s_tkFt4 = s_tkDirect = s_nGround = s_nFt4 = s_nDirect = s_nCarQ = 0;
             d2_lpk_report();
             debugf("[custo] carros=%u predios=%u tiles=%u ticks/quadro\n", d2_tk_cars / 300, d2_tk_blds / 300, d2_tk_tiles / 300); d2_tk_cars = d2_tk_blds = d2_tk_tiles = 0;
@@ -2748,6 +2764,8 @@ int d2_native_vram_packet(P_TAG *tag)
     return 0;
 }
 extern "C" int d2_native_dispatch(P_TAG *tag);
+static inline bool d2_gt3_fast(POLY_GT3 *p);
+static bool s_gt3Skip;
 // pacote de triangulo de carro com perspectiva (0xB6): mesmo preambulo do caminho rapido do GT3 (0x34)
 static __attribute__((noinline)) int d2_car_persp_draw(D2CarGT3 *q)
 {
@@ -2778,9 +2796,17 @@ static __attribute__((noinline)) void persp_off(void)
 { rdpq_mode_persp(false); s_perspOn = false; s_batchKey = -1; }
 extern "C" int d2_native_dispatch(P_TAG *tag)
 {
+#if D2_LOG
+    s_codeHist[tag->code]++;
+#endif
     if (__builtin_expect(tag->code == D2_CARQ_CODE, 0) && getlen(tag) == D2_GROUND_WORDS) return d2_car_persp_draw((D2CarGT3 *)tag);
     if (__builtin_expect(s_perspOn, 0) && !((tag->code == D2_GROUND_CODE || tag->code == D2_GROUNDQ_CODE) && getlen(tag) == D2_GROUND_WORDS)) persp_off();
     if (__builtin_expect(tag->code == 0xB3 || tag->code == 0x2C, 1)) { s_nFt4++; return d2_native_ft4((POLY_FT4*)tag); }
+    if (__builtin_expect(tag->code == D2_CARGT3_CODE, 1)) {   // triangulo gouraud de carro (pacote proprio, 0xB7)
+        s_nDirect++;
+        if (!d2_gt3_fast((POLY_GT3 *)tag)) { tag->code = 0x34; s_gt3Skip = true; return d2_direct_poly(tag); }
+        return 9;
+    }
     if ((tag->code == D2_GROUND_CODE || tag->code == D2_GROUNDQ_CODE) && getlen(tag) == D2_GROUND_WORDS) {
         D2GroundQuad *quad = (D2GroundQuad *)tag;
         d2_native_ft4_inner(&quad->prim, quad->depth, tag->code == D2_GROUNDQ_CODE);
@@ -2970,38 +2996,44 @@ static void d2_native_draw_ot_inner(u_long *ot)
     if (s_d2gpuOvl) rspq_write(s_d2gpuOvl, D2G_CMD_DRAW_END);
 }
 
+// triangulo gouraud de carro: true = desenhado (ou descartado); false = precisa do caminho generico (textura que nao e de 4 bits)
+static inline bool d2_gt3_fast(POLY_GT3 *p)
+{
+    const int tpage = p->tpage;
+    const int clut = p->clut;
+    activeDrawEnv.tpage = tpage;
+    if (__builtin_expect(!activeDrawEnv.dfe || !s_scene, 0)) return true;
+    if (!ensure_slots()) return true;
+    check_clip_fast();
+    s_texFormat = (TexFormat)((tpage >> 7) & 3);
+    const bool texOk = (s_texFormat != TF_32_BIT_RGBA);
+    begin_batch(texOk, BM_NONE);
+    s_dCnt++;
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    if (texOk)
+    {
+        const short xs[3] = { p->x0, p->x1, p->x2 };
+        const short ys[3] = { p->y0, p->y1, p->y2 };
+        const unsigned char us[3] = { p->u0, p->u1, p->u2 };
+        const unsigned char vs[3] = { p->v0, p->v1, p->v2 };
+        const uint32_t col[3] = {
+            ((uint32_t)s_shadeLut[p->r0] << 16) | ((uint32_t)s_shadeLut[p->g0] << 8) | s_shadeLut[p->b0],
+            ((uint32_t)s_shadeLut[p->r1] << 16) | ((uint32_t)s_shadeLut[p->g1] << 8) | s_shadeLut[p->b1],
+            ((uint32_t)s_shadeLut[p->r2] << 16) | ((uint32_t)s_shadeLut[p->g2] << 8) | s_shadeLut[p->b2]
+        };
+        if (rsp_gt3(xs, ys, us, vs, tpage, clut, col, ofx, ofy)) return true;
+    }
+    return false;
+}
 int d2_direct_poly(P_TAG *tag)
 {
     const int code = tag->code;
 
-    // Fast-path dedicado para POLY_GT3 (carros: triangulos sombreados gouraud texturizados de 4 bits)
+    // Fast-path dedicado para POLY_GT3 (carros: triangulos sombreados gouraud texturizados de 4 bits); pacote do PS1 (0x34), ver d2_gt3_fast
     if (__builtin_expect(code == 0x34, 1))
     {
-        POLY_GT3 *p = (POLY_GT3 *)tag;
-        const int tpage = p->tpage;
-        const int clut = p->clut;
-        activeDrawEnv.tpage = tpage;
-        if (__builtin_expect(!activeDrawEnv.dfe || !s_scene, 0)) return 9;
-        if (!ensure_slots()) return 9;
-        check_clip_fast();
-        s_texFormat = (TexFormat)((tpage >> 7) & 3);
-        const bool texOk = (s_texFormat != TF_32_BIT_RGBA);
-        begin_batch(texOk, BM_NONE);
-        s_dCnt++;
-        const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
-        if (texOk)
-        {
-            const short xs[3] = { p->x0, p->x1, p->x2 };
-            const short ys[3] = { p->y0, p->y1, p->y2 };
-            const unsigned char us[3] = { p->u0, p->u1, p->u2 };
-            const unsigned char vs[3] = { p->v0, p->v1, p->v2 };
-            const uint32_t col[3] = {
-                ((uint32_t)s_shadeLut[p->r0] << 16) | ((uint32_t)s_shadeLut[p->g0] << 8) | s_shadeLut[p->b0],
-                ((uint32_t)s_shadeLut[p->r1] << 16) | ((uint32_t)s_shadeLut[p->g1] << 8) | s_shadeLut[p->b1],
-                ((uint32_t)s_shadeLut[p->r2] << 16) | ((uint32_t)s_shadeLut[p->g2] << 8) | s_shadeLut[p->b2]
-            };
-            if (rsp_gt3(xs, ys, us, vs, tpage, clut, col, ofx, ofy)) return 9;
-        }
+        if (s_gt3Skip) s_gt3Skip = false;   // vindo do 0xB7: o caminho rapido ja rodou
+        else if (d2_gt3_fast((POLY_GT3 *)tag)) return 9;
     }
     // Fast-path dedicado para POLY_FT4 semi-transparente (marcas de pneu e sombras: quads SUBTRACT texturizados)
     else if (__builtin_expect(code == 0x2E, 0))

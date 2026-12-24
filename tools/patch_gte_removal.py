@@ -137,6 +137,11 @@ def register(P, R):
       r'(setPolyFT3\(prim\);\r?\n\t\t\taddPrim\([^\n]*\);\r?\n\r?\n\t\t\t)prim\+\+;',
       r'\1prim = (POLY_FT3 *)((char *)prim + d2_car_ft3q(prim, (int)sizeof(POLY_FT3)));')
 
+    # D2-B1: triangulo gouraud de carro vira pacote proprio do port (0xB7, mesmo layout de 9 palavras, sem comando de GPU do PS1)
+    R('Game/C/cars.c',
+      r'(setPolyGT3\(prim\));(\r?\n\t\t\taddPrim\([^\n]*\);\r?\n\r?\n\t\t\tprim = \(POLY_GT3 \*\)\(\(char \*\)prim \+ d2_car_gt3q)',
+      r'\1, setcode(prim, 0xB7);\2')
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):
