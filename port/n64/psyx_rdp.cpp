@@ -2235,6 +2235,7 @@ static bool subdiv_quad(const PV *q, int page, int clut)
 static unsigned int s_dCnt;
 int d2_direct_poly_i(P_TAG *tag);
 int d2_direct_poly(P_TAG *tag);
+int d2_direct_poly_c(P_TAG *tag, int code);
 // quad texturizado de 4 bits (pagina em x >= 512): o RSP monta os dois triangulos, com 7 palavras de comando em vez de ~30 escritas pela CPU
 static bool rsp_ft4(const short *xs, const short *ys, const unsigned char *us, const unsigned char *vs, int tpage, int clut, uint32_t col, int ofx, int ofy, int alpha = 255);
 // Quads com extensao de UV > 64 texels nao cabem na janela CI4 64x64: divide em grade bilinear (ns x nt) em que cada celula cabe
@@ -2813,6 +2814,8 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
         s_nGround++;
         return D2_GROUND_WORDS;
     }
+    if (tag->code == D2_CARFT3_CODE) { s_nDirect++; return d2_direct_poly_c(tag, 0x24); }
+    if (tag->code == D2_CARF3_CODE) { s_nDirect++; return d2_direct_poly_c(tag, 0x20); }
     const int type = tag->code & 0xF0;
     if (__builtin_expect(type == 0x20 || type == 0x30, 1)) { s_nDirect++; return d2_direct_poly(tag); }
     if (type == 0xE0) return d2_native_drawenv(tag);
@@ -3025,9 +3028,10 @@ static inline bool d2_gt3_fast(POLY_GT3 *p)
     }
     return false;
 }
-int d2_direct_poly(P_TAG *tag)
+int d2_direct_poly(P_TAG *tag) { return d2_direct_poly_c(tag, tag->code); }
+// code = comando equivalente do PS1 (os pacotes proprios 0xB8/0xB9 entram com o comando de FT3/F3 opaco, sem bit de semitransparencia)
+int d2_direct_poly_c(P_TAG *tag, int code)
 {
-    const int code = tag->code;
 
     // Fast-path dedicado para POLY_GT3 (carros: triangulos sombreados gouraud texturizados de 4 bits); pacote do PS1 (0x34), ver d2_gt3_fast
     if (__builtin_expect(code == 0x34, 1))

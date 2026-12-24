@@ -142,6 +142,19 @@ def register(P, R):
       r'(setPolyGT3\(prim\));(\r?\n\t\t\taddPrim\([^\n]*\);\r?\n\r?\n\t\t\tprim = \(POLY_GT3 \*\)\(\(char \*\)prim \+ d2_car_gt3q)',
       r'\1, setcode(prim, 0xB7);\2')
 
+    # D2-B2: FT3 (0xB8) e F3 (0xB9) de carro, opacos, tambem viram pacotes proprios
+    R('Game/C/cars.c',
+      r'(setPolyFT3\(prim\));(\r?\n\t\t\taddPrim\([^\n]*\);\r?\n\r?\n\t\t\tprim = \(POLY_FT3 \*\)\(\(char \*\)prim \+ d2_car_ft3q)',
+      r'\1, setcode(prim, 0xB8);\2')
+    R('Game/C/cars.c',
+      r'(setPolyF3\(prim\));(\r?\n\t\t\taddPrim\(ot \+ \(Z >> 1\), prim\);)',
+      r'\1, setcode(prim, 0xB9);\2')
+
+    # D2-B3: grade do ceu (FT4 opaco, sem setSemiTrans) vira o pacote proprio de quad 0xB3
+    R('Game/C/sky.c',
+      r'(POLY_FT4\* poly = \(POLY_FT4\*\)current->primptr;\r?\n\t\t\tsetPolyFT4\(poly\));(\r?\n\t\t\tpoly->r0 = r;)',
+      r'\1, setcode(poly, 0xB3);\2')
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):
