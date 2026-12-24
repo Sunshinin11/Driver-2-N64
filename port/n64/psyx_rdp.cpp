@@ -2840,6 +2840,7 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
     if (tag->code >= 0x80 && tag->code < 0xA0)   // D2-B5: linha propria (0x80..0x9F = 0x40..0x5F)
     { const int c = tag->code; tag->code = (uint8_t)(c - 0x40); const int n = d2_native_line(tag); tag->code = (uint8_t)c; return n; }
     if (tag->code == 0xA4 || tag->code == 0xA6) return d2_native_drawenv_own(tag);
+    if (tag->code >= 0xA8 && tag->code <= 0xAF) { s_nDirect++; return d2_direct_poly_c(tag, tag->code - 0x88); }   // D2-B7: F3/FT3 proprios (codigo PS1 + 0x88)
     if (tag->code >= 0xF0 || tag->code == 0xE8 || tag->code == 0xEA)   // D2-B5: F4/G3/GT3/G4/GT4 proprios (codigo PS1 + 0xC0)
     { s_nDirect++; return d2_direct_poly_c(tag, tag->code - 0xC0); }
     const int type = tag->code & 0xF0;

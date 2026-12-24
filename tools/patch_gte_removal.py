@@ -256,6 +256,9 @@ def register(P, R):
     # D2-B5 fatia 2: F4/G3/GT3/G4/GT4 nascem como pacotes proprios (F4 0x28->0xe8, G3 0x30->0xf0, GT3 0x34->0xf4, G4 0x38->0xf8, GT4 0x3c->0xfc; bit 1 = semitransparente, bit 0 = sem sombreamento, como no PS1)
     for _m, _old, _new in (('setPolyF4', '28', 'e8'), ('setPolyG3', '30', 'f0'), ('setPolyGT3', '34', 'f4'), ('setPolyG4', '38', 'f8'), ('setPolyGT4', '3c', 'fc')):
         R('PsyCross/include/psx/libgpu.h', r'(#define ' + _m + r'\(p\)\s+setlen\(p, \d+\),\s+setcode\(p, )0x' + _old + r'\)', r'\g<1>0x' + _new + ')')
+    # D2-B7 item 1: F3/FT3 (nao de carro) nascem proprios (F3 0x20->0xa8, FT3 0x24->0xac; bit 1 semitransparente, bit 0 sem sombreamento); os de carro seguem 0xb9/0xb8 por setcode depois
+    for _m, _old, _new in (('setPolyF3', '20', 'a8'), ('setPolyFT3', '24', 'ac')):
+        R('PsyCross/include/psx/libgpu.h', r'(#define ' + _m + r'\(p\)\s+setlen\(p, \d+\),\s+setcode\(p, )0x' + _old + r'\)', r'\g<1>0x' + _new + ')')
     R('Game/C/debris.c', r'\| 0x3c000000 \|', r'| 0xfc000000 |')
     R('Game/C/shadow.c', r"spolys->code = '2';", r"spolys->code = 0xf2;")
 

@@ -489,6 +489,7 @@ static void d2_fold_init(void)
         if (b == 0xBCu || b == 0xBEu) o = b - 0x90u;
         else if (b >= 0xC0u && b <= 0xDFu) o = b - 0x60u;
         else if (b >= 0x80u && b <= 0x9Fu) o = b - 0x40u;
+        else if (b >= 0xA8u && b <= 0xAFu) o = b - 0x88u;
         else if (b >= 0xF0u || b == 0xE8u || b == 0xEAu) o = b - 0xC0u;
         s_fold[b] = (unsigned char)o;
     }
