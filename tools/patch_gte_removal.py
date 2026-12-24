@@ -201,6 +201,13 @@ def register(P, R):
     R('Game/C/debris.c',
       r'(void ShowFlare\([^\n]*\)\r?\n\{(?:(?!\r?\n\}).)*?)\t(?:gte|d2x)_SetTransVector\(v1\);\r?\n((?:(?!\r?\n\}).)*?)\t(?:gte|d2x)_SetRotMatrix\(&temp_matrix\);\r?\n((?:(?!\r?\n\}).)*?)D2XCam fcam; d2x_cam\(&fcam\);',
       r'\1\2\3D2XCam fcam; d2x_cam_mv(&fcam, &temp_matrix, v1); /*d2x-cm*/', re.S)
+    # D2-B9 lote 10: ShowLight1 e DrawCiv com camera explicita (rotacao/translacao dos proprios sites), sem ler o estado d2xf
+    R('Game/C/debris.c',
+      r'(void ShowLight1\([^\n]*\)\r?\n\{(?:(?!\r?\n\}).)*?)D2XCam fcam; d2x_cam\(&fcam\);',
+      r'\1D2XCam fcam; d2x_cam_mv(&fcam, &identity, v1); /*d2x-cm*/', re.S)
+    R('Game/C/motion_c.c',
+      r'D2XCam pcam; d2x_cam\(&pcam\);',
+      'D2XCam pcam; d2x_cam_rt(&pcam, &workmatrix, (const int *)&pos1); /*d2x-cm*/')
     R('Game/C/motion_c.c',
       r'\t(?:gte|d2x)_SetRotMatrix\(&inv_camera_matrix\);\r?\n\t(?:gte|d2x)_SetTransVector\(&dummy\);\r?\n\r?\n\t(?:gte|d2x)_ldv3\(&vert\[0\], &vert\[1\], &vert\[2\]\);\r?\n\t(?:gte|d2x)_rtpt\(\);\r?\n\r?\n\t(?:gte|d2x)_stsxy3\(&curPoly->x0, &curPoly->x1, &curPoly->x2\);\r?\n\t(?:gte|d2x)_stsz3\(&z0, &z1, &z2\);\r?\n\r?\n\t(?:gte|d2x)_ldv0\(&vert\[3\]\);\r?\n\r?\n\t(?:gte|d2x)_rtps\(\);\r?\n\r?\n\t(?:gte|d2x)_stsxy\(&curPoly->x3\);\r?\n\t(?:gte|d2x)_stsz\(&z3\);\r?\n',
       '\tD2XCam tcam; d2x_cam_mv(&tcam, &inv_camera_matrix, &dummy); /*d2x-tanner*/\n\tint tsx[4], tsy[4]; unsigned int tsz[4];\n\tD2X_PV(tcam, &vert[0], tsx[0], tsy[0], tsz[0]); D2X_PV(tcam, &vert[1], tsx[1], tsy[1], tsz[1]); D2X_PV(tcam, &vert[2], tsx[2], tsy[2], tsz[2]); D2X_PV(tcam, &vert[3], tsx[3], tsy[3], tsz[3]);\n\tcurPoly->x0 = (short)tsx[0]; curPoly->y0 = (short)tsy[0]; curPoly->x1 = (short)tsx[1]; curPoly->y1 = (short)tsy[1]; curPoly->x2 = (short)tsx[2]; curPoly->y2 = (short)tsy[2]; curPoly->x3 = (short)tsx[3]; curPoly->y3 = (short)tsy[3];\n\tz0 = (int)tsz[0]; z1 = (int)tsz[1]; z2 = (int)tsz[2]; z3 = (int)tsz[3];\n')
