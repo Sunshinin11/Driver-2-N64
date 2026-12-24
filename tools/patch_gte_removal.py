@@ -121,6 +121,39 @@ def register(P, R):
       r'(?:gte|d2x)_stsxy3\(&prim->x0, &prim->x1, &prim->x2\);\r?\n\r?\n\t\t\t(?:gte|d2x)_stotz\(&Z\);\r?\n\r?\n\t\t\tsetPolyFT3\(prim\);',
       'prim->x0 = (short)d2_car_xy[0]; prim->y0 = (short)(d2_car_xy[0] >> 16); prim->x1 = (short)d2_car_xy[1]; prim->y1 = (short)(d2_car_xy[1] >> 16); prim->x2 = (short)d2_car_xy[2]; prim->y2 = (short)(d2_car_xy[2] >> 16);\n\n\t\t\tZ = botz;\n\n\t\t\tsetPolyFT3(prim);')
 
+    # D2-B6 A1: plotCarPolyGT3Lit direto (cache de projecao + D2X_PVL para a luz dinamica) e sem setrgbc morto nos plotCarPoly*
+    R('Game/C/cars.c',
+      r'\t\td2_vc_car_rtpt3\(indices\);\r?\n\t\t(?:gte|d2x)_nclip\(\);\r?\n\r?\n\t\t(?:gte|d2x)_stopz\(&Z\);\r?\n\r?\n\t\t(?:gte|d2x)_avsz3\(\);\r?\n\r?\n\t\t(?:gte|d2x)_stotz\(&otz\);',
+      '\t\t/*d2x-gt3l*/\n\t\td2_vc_car_b3(indices, d2_car_xy, &Z, &otz);')
+    R('Game/C/cars.c',
+      r'(?:gte|d2x)_stsxy3\(&prim->x0, &prim->x1, &prim->x2\);\r?\n\r?\n\t\t\tSVECTOR tmpPos;\r?\n\t\t\t(?:gte|d2x)_ldv0\(v0\);\r?\n\t\t\t(?:gte|d2x)_rtps\(\);\r?\n\t\t\t(?:gte|d2x)_stsv\(&tmpPos\);\r?\n(\t\t\tGetDLightLevel\(&tmpPos, \(u_int\*\)&prim->r0\);\r?\n)\r?\n\t\t\t(?:gte|d2x)_ldv0\(v1\);\r?\n\t\t\t(?:gte|d2x)_rtps\(\);\r?\n\t\t\t(?:gte|d2x)_stsv\(&tmpPos\);\r?\n(\t\t\tGetDLightLevel\(&tmpPos, \(u_int\*\)&prim->r1\);\r?\n)\r?\n\t\t\t(?:gte|d2x)_ldv0\(v2\);\r?\n\t\t\t(?:gte|d2x)_rtps\(\);\r?\n\t\t\t(?:gte|d2x)_stsv\(&tmpPos\);\r?\n(\t\t\tGetDLightLevel\(&tmpPos, \(u_int\*\)&prim->r2\);\r?\n)',
+      'prim->x0 = (short)d2_car_xy[0]; prim->y0 = (short)(d2_car_xy[0] >> 16); prim->x1 = (short)d2_car_xy[1]; prim->y1 = (short)(d2_car_xy[1] >> 16); prim->x2 = (short)d2_car_xy[2]; prim->y2 = (short)(d2_car_xy[2] >> 16);\n\n\t\t\tSVECTOR tmpPos; D2XCam lcam; d2x_cam(&lcam);\n\t\t\tD2X_PVL(lcam, v0, tmpPos);\n\\1\t\t\tD2X_PVL(lcam, v1, tmpPos);\n\\2\t\t\tD2X_PVL(lcam, v2, tmpPos);\n\\3')
+    R('Game/C/cars.c', r'\t(?:gte|d2x)_setrgbc\((?:GT3rgb|FT3rgb)\);\r?\n', '\t/*d2x-norgbc*/\n')
+    # D2-B6 A2: DisplaySmoke e DisplaySpark (debris.c) com camera local e projecao direta, sem tocar em d2xf
+    R('Game/C/debris.c',
+      r'\t(?:gte|d2x)_SetTransVector\(&v\);\r?\n\t(?:gte|d2x)_SetRotMatrix\(&identity\);\r?\n',
+      '\tD2XCam scam; d2x_cam_mv(&scam, &identity, &v); /*d2x-smoke*/\n')
+    R('Game/C/debris.c',
+      r'\t(?:gte|d2x)_ldv3\(&smokemesh\[0\], &smokemesh\[1\], &smokemesh\[2\]\);\r?\n\t(?:gte|d2x)_rtpt\(\);\r?\n',
+      '\tint ssx[4], ssy[4]; unsigned int ssz[4];\n\tD2X_PV(scam, &smokemesh[0], ssx[0], ssy[0], ssz[0]); D2X_PV(scam, &smokemesh[1], ssx[1], ssy[1], ssz[1]);\n\tD2X_PV(scam, &smokemesh[2], ssx[2], ssy[2], ssz[2]); D2X_PV(scam, &smokemesh[3], ssx[3], ssy[3], ssz[3]);\n')
+    R('Game/C/debris.c',
+      r'\t(?:gte|d2x)_stsxy3\(&poly->x0, &poly->x1, &poly->x2\);\r?\n\r?\n\t(?:gte|d2x)_stsz\(&Z\);\r?\n\r?\n\t(?:gte|d2x)_ldv0\(&smokemesh\[3\]\);\r?\n\t(?:gte|d2x)_rtps\(\);\r?\n',
+      '\tpoly->x0 = (short)ssx[0]; poly->y0 = (short)ssy[0]; poly->x1 = (short)ssx[1]; poly->y1 = (short)ssy[1]; poly->x2 = (short)ssx[2]; poly->y2 = (short)ssy[2];\n\tZ = (int)ssz[2];\n')
+    R('Game/C/debris.c',
+      r'(?:gte|d2x)_stsxy\(&poly->x3\);\r?\n(\t\taddPrim\(current->ot \+ smoke_z_offset, poly\);)',
+      'poly->x3 = (short)ssx[3]; poly->y3 = (short)ssy[3];\n\\1')
+    R('Game/C/debris.c',
+      r'\t(?:gte|d2x)_SetRotMatrix\(&inv_camera_matrix\);\r?\n\t(?:gte|d2x)_SetTransVector\(&dummy\);\r?\n\r?\n\tv\[0\]\.vx = TrailPos\.vx;',
+      '\tD2XCam kcam; d2x_cam_mv(&kcam, &inv_camera_matrix, &dummy); /*d2x-spark*/\n\n\tv[0].vx = TrailPos.vx;')
+    R('Game/C/debris.c',
+      r'\t(?:gte|d2x)_ldv3\(&v\[0\], &v\[1\], &v\[2\]\);\r?\n\t(?:gte|d2x)_rtpt\(\);\r?\n\r?\n\tsetPolyG3\(poly\);',
+      '\tint ksx[3], ksy[3]; unsigned int ksz[3];\n\tD2X_PV(kcam, &v[0], ksx[0], ksy[0], ksz[0]); D2X_PV(kcam, &v[1], ksx[1], ksy[1], ksz[1]); D2X_PV(kcam, &v[2], ksx[2], ksy[2], ksz[2]);\n\n\tsetPolyG3(poly);')
+    R('Game/C/debris.c',
+      r'\t(?:gte|d2x)_stsz\(&z\);\r?\n\r?\n\tif \(z > 50\)',
+      '\tz = (int)ksz[2];\n\n\tif (z > 50)')
+    R('Game/C/debris.c',
+      r'(?:gte|d2x)_stsxy3\(&poly->x0, &poly->x1, &poly->x2\);\r?\n(\t\taddPrim\(current->ot \+ \(z >> 3\), poly\);)',
+      'poly->x0 = (short)ksx[0]; poly->y0 = (short)ksy[0]; poly->x1 = (short)ksx[1]; poly->y1 = (short)ksy[1]; poly->x2 = (short)ksx[2]; poly->y2 = (short)ksy[2];\n\\1')
     # D2-1f: plotCarPolyGT3 direto (a cor vem de nlist[].pad, nao do GTE; setrgbc fica por causa das outras funcoes)
     R('Game/C/cars.c',
       r'\t\td2_vc_car_rtpt3\(indices\);\r?\n\t\t(?:gte|d2x)_nclip\(\);\r?\n\r?\n\t\t(?:gte|d2x)_stopz\(&Z\);\r?\n\r?\n\t\t(?:gte|d2x)_avsz3\(\);\r?\n\t\t\r?\n\t\t(?:gte|d2x)_stotz\(&otz\);',

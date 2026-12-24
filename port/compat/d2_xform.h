@@ -74,6 +74,15 @@ static inline void d2x_ll_sv(const SVECTOR *v, int *o)
 
 /* Projecao direta de um vertice com a camera atual (D2XCam lida uma vez por funcao com d2x_cam): sx/sy de tela (-1024..1023) e sz
  * (0..65535), a mesma conta e a mesma divisao do RTPS, sem escrever nada no modelo de registradores. */
+/* camera local de uma funcao: rotacao e translacao proprias (ofx/ofy/h do estado de geometria), sem carregar nada em d2xf */
+static inline void d2x_cam_mv(D2XCam *c, const MATRIX *m, const VECTOR *t)
+{
+	d2x_cam(c);
+	c->r11 = m->m[0][0]; c->r12 = m->m[0][1]; c->r13 = m->m[0][2];
+	c->r21 = m->m[1][0]; c->r22 = m->m[1][1]; c->r23 = m->m[1][2];
+	c->r31 = m->m[2][0]; c->r32 = m->m[2][1]; c->r33 = m->m[2][2];
+	c->tx = (long long)t->vx << 12; c->ty = (long long)t->vy << 12; c->tz = (long long)t->vz << 12;
+}
 #define D2X_PV(cam, v, sx, sy, sz) do { unsigned int d2x_h_; int d2x_a1_, d2x_a2_, d2x_a3_; \
 	d2x_proj(&(cam), (v)->vx, (v)->vy, (v)->vz, &(sx), &(sy), &(sz), &d2x_h_, &d2x_a1_, &d2x_a2_, &d2x_a3_); } while (0)
 /* vertice no espaco da camera (IR1..IR3 do RTPS, saturados em 16 bits), para as luzes dinamicas: so a conta, sem registrador */

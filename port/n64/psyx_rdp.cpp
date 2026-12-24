@@ -2921,9 +2921,23 @@ static const D2OtReg *d2_ot_find(uintptr_t p)
     return 0;
 }
 // desenha um no da lista de comandos (um pacote, ou varios em sequencia dentro do mesmo tag)
+#ifdef D2_STATE_HASH
+// prova de ORDEM de desenho (D2-B6): hash FNV da sequencia (balde, codigo, tamanho, 1a palavra de cor, xy0) de todos os pacotes
+// na ordem em que o DrawOTag os despacha, por quadro; mais o numero de pacotes e os bytes de pacote realmente usados
+static unsigned s_ordH, s_ordN, s_ordB, s_ordPk; static int s_ordBk;
+#define D2_ORD_BK(v) (s_ordBk = (v))
+#else
+#define D2_ORD_BK(v) ((void)0)
+#endif
+static inline int bucketIdx_(int sl, int top) { return top - sl; }
 static inline void d2_ot_node(P_TAG *base)
 {
         const unsigned words = getlen(base);
+#ifdef D2_STATE_HASH
+        { const unsigned *pw = (const unsigned *)base + P_LEN;
+          unsigned h = s_ordH; h = (h ^ (unsigned)s_ordBk) * 16777619u; h = (h ^ words) * 16777619u;
+          h = (h ^ pw[0]) * 16777619u; if (words > 1) h = (h ^ pw[1]) * 16777619u; s_ordH = h; s_ordN++; s_ordB += (words + P_LEN) * 4; }
+#endif
         if (__builtin_expect(words != 0, 1)) {
             uintptr_t cur = (uintptr_t)base, end = cur + (words + P_LEN) * sizeof(u_int);
             while (cur < end) {
@@ -2950,6 +2964,9 @@ extern "C" void d2_native_draw_ot(u_long *ot)
 static void d2_native_draw_ot_inner(u_long *ot)
 {
     if (!ot) return;
+#ifdef D2_STATE_HASH
+    s_ordH = 2166136261u; s_ordN = 0; s_ordB = 0; s_ordBk = -1;
+#endif
     bool t3d_drawn = false;
     bool t3d_ordered = d2_t3d_begin_ordered_world() != 0;
     uintptr_t uot_top = (uintptr_t)ot;
@@ -2963,7 +2980,7 @@ static void d2_native_draw_ot_inner(u_long *ot)
         const int top = (int)(((uintptr_t)ot - rg->base) / sizeof(OT_TAG));
         const OT_TAG *slots = (const OT_TAG*)rg->base;
         for (int sl = top; sl >= 0; --sl)
-            for (P_TAG *pk = (P_TAG*)slots[sl].addr; pk; pk = (P_TAG*)nextPrim(pk)) d2_ot_node(pk);
+            { D2_ORD_BK(sl); for (P_TAG *pk = (P_TAG*)slots[sl].addr; pk; pk = (P_TAG*)nextPrim(pk)) d2_ot_node(pk); }
     } else if (rg) {
         const int top = (int)(((uintptr_t)ot - rg->base) / sizeof(OT_TAG));
         const OT_TAG *slots = (const OT_TAG*)rg->base;
@@ -2987,6 +3004,7 @@ static void d2_native_draw_ot_inner(u_long *ot)
                         d2_t3d_draw_queued_buildings();
                     }
                 }
+                D2_ORD_BK(bucketIdx_(sl, top));
                 for (P_TAG *pk = (P_TAG*)slots[sl].addr; pk; pk = (P_TAG*)nextPrim(pk)) d2_ot_node(pk);
             }
         }
@@ -3023,6 +3041,9 @@ static void d2_native_draw_ot_inner(u_long *ot)
         d2_t3d_draw_queued_buildings();
     }
     if (s_d2gpuOvl) rspq_write(s_d2gpuOvl, D2G_CMD_DRAW_END);
+#ifdef D2_STATE_HASH
+    { static unsigned peak; if (s_ordB > peak) peak = s_ordB; debugf("[ORD] h=%08x n=%u b=%u peak=%u\n", s_ordH, s_ordN, s_ordB, peak); }
+#endif
 }
 
 // triangulo gouraud de carro: true = desenhado (ou descartado); false = precisa do caminho generico (textura que nao e de 4 bits)
