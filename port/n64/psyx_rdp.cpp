@@ -2802,7 +2802,7 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
 #endif
     if (__builtin_expect(tag->code == D2_CARQ_CODE, 0) && getlen(tag) == D2_GROUND_WORDS) return d2_car_persp_draw((D2CarGT3 *)tag);
     if (__builtin_expect(s_perspOn, 0) && !((tag->code == D2_GROUND_CODE || tag->code == D2_GROUNDQ_CODE) && getlen(tag) == D2_GROUND_WORDS)) persp_off();
-    if (__builtin_expect(tag->code == 0xB3 || tag->code == 0x2C, 1)) { s_nFt4++; return d2_native_ft4((POLY_FT4*)tag); }
+    if (__builtin_expect(tag->code == 0xB3 || tag->code == D2_FT4_CODE || tag->code == 0x2C, 1)) { s_nFt4++; return d2_native_ft4((POLY_FT4*)tag); }
     if (__builtin_expect(tag->code == D2_CARGT3_CODE, 1)) {   // triangulo gouraud de carro (pacote proprio, 0xB7)
         s_nDirect++;
         if (!d2_gt3_fast((POLY_GT3 *)tag)) { tag->code = 0x34; s_gt3Skip = true; return d2_direct_poly(tag); }
@@ -2814,6 +2814,7 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
         s_nGround++;
         return D2_GROUND_WORDS;
     }
+    if (tag->code == D2_FT4S_CODE) { s_nDirect++; return d2_direct_poly_c(tag, 0x2E); }   // FT4 semitransparente (setSemiTrans liga o bit 1 de 0xBC)
     if (tag->code == D2_CARFT3_CODE) { s_nDirect++; return d2_direct_poly_c(tag, 0x24); }
     if (tag->code == D2_CARF3_CODE) { s_nDirect++; return d2_direct_poly_c(tag, 0x20); }
     const int type = tag->code & 0xF0;

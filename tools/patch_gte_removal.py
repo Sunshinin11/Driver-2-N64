@@ -155,6 +155,16 @@ def register(P, R):
       r'(POLY_FT4\* poly = \(POLY_FT4\*\)current->primptr;\r?\n\t\t\tsetPolyFT4\(poly\));(\r?\n\t\t\tpoly->r0 = r;)',
       r'\1, setcode(poly, 0xB3);\2')
 
+
+    # D2-B4: todo FT4 do motor (setPolyFT4 e a palavra de cor plotContext.colour) nasce como pacote proprio 0xBC (opaco); setSemiTrans liga o bit 1 -> 0xBE
+    R('PsyCross/include/psx/libgpu.h', r'(#define setPolyFT4\(p\)\s+setlen\(p, 9\),\s+setcode\(p, )0x2c', r'\g<1>0xbc')
+    R('PsyCross/include/psx/libgpu.h', r'(#define setPolyFT4\(p\)[^\n]*\n)', r'\1#define setPolyFT4ps1(p)\tsetlen(p, 9),  setcode(p, 0x2c)   /* FT4 estatico (tela de carga, icone de CD): continua com o comando do PS1 */\n')
+    R('Game/C/loadview.c', r'setPolyFT4\(&p\)', r'setPolyFT4ps1(&p)')
+    R('Game/C/spool.c', r'setPolyFT4\(&cd_sprite\)', r'setPolyFT4ps1(&cd_sprite)')
+    for _f in ('draw.c', 'tile.c', 'debris.c', 'cars.c', 'job_fx.c', 'shadow.c'):
+        R('Game/C/' + _f, r'0x2[cC]((?:0{6})|(?:808080))(?![0-9a-fA-F])', r'0xBC\1')
+        R('Game/C/' + _f, r'0x2[eE]000000(?![0-9a-fA-F])', r'0xBE000000')
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):

@@ -1,7 +1,7 @@
 #pragma once
 
 // Private ordering-table packet. The first nine words are a normal FT4.
-enum { D2_GROUND_CODE = 0xB4, D2_GROUNDQ_CODE = 0xB5, D2_CARQ_CODE = 0xB6, D2_CARGT3_CODE = 0xB7, D2_CARFT3_CODE = 0xB8, D2_CARF3_CODE = 0xB9, D2_GROUND_WORDS = 11, D2_PLOT_GROUND = 1 << 5 };
+enum { D2_GROUND_CODE = 0xB4, D2_GROUNDQ_CODE = 0xB5, D2_CARQ_CODE = 0xB6, D2_CARGT3_CODE = 0xB7, D2_CARFT3_CODE = 0xB8, D2_CARF3_CODE = 0xB9, D2_FT4_CODE = 0xBC, D2_FT4S_CODE = 0xBE, D2_GROUND_WORDS = 11, D2_PLOT_GROUND = 1 << 5 };
 
 struct D2GroundQuad {
     POLY_FT4 prim;

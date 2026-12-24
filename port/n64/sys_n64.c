@@ -497,6 +497,8 @@ void d2_state_hash(void)
         for (unsigned i = 0, n = (ranges[r][1] + 3) / 4; i < n; i++) {
             unsigned v = w[i];
             if (v - 0x80000000u < 0x800000u) v = 0;
+            if ((v & 0xFFu) == 0xBCu || (v & 0xFFu) == 0xBEu) v -= 0x90u;   // D2-B4: codigo proprio de FT4 (0xBC/0xBE, no byte baixo do pacote ou no alto da palavra de cor) vale como o 0x2C/0x2E do PS1
+            if ((v >> 24) == 0xBCu || (v >> 24) == 0xBEu) v -= 0x90000000u;
             h = (h ^ v) * 16777619u;
             ho = (ho ^ v) * 16777619u;
         }
