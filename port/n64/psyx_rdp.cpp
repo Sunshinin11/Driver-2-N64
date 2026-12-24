@@ -2956,6 +2956,9 @@ static const D2OtReg *d2_ot_find(uintptr_t p)
 // prova de ORDEM de desenho (D2-B6): hash FNV da sequencia (balde, codigo, tamanho, 1a palavra de cor, xy0) de todos os pacotes
 // na ordem em que o DrawOTag os despacha, por quadro; mais o numero de pacotes e os bytes de pacote realmente usados
 static unsigned s_ordH, s_ordN, s_ordB, s_ordPk; static int s_ordBk;
+#ifdef D2_ORD_CODE
+static unsigned s_ordCH[256], s_ordCN[256]; static unsigned s_ordDumpCc = 0xFFFFFFFFu, s_ordDumpCode = 0xFFFFFFFFu;
+#endif
 #define D2_ORD_BK(v) (s_ordBk = (v))
 #else
 #define D2_ORD_BK(v) ((void)0)
@@ -2967,7 +2970,14 @@ static inline void d2_ot_node(P_TAG *base)
 #ifdef D2_STATE_HASH
         { const unsigned *pw = (const unsigned *)base + P_LEN;
           unsigned h = s_ordH; h = (h ^ (unsigned)s_ordBk) * 16777619u; h = (h ^ words) * 16777619u;
-          h = (h ^ pw[0]) * 16777619u; if (words > 1) h = (h ^ pw[1]) * 16777619u; s_ordH = h; s_ordN++; s_ordB += (words + P_LEN) * 4; }
+          h = (h ^ pw[0]) * 16777619u; if (words > 1) h = (h ^ pw[1]) * 16777619u; s_ordH = h; s_ordN++; s_ordB += (words + P_LEN) * 4;
+#ifdef D2_ORD_CODE
+          { extern int CameraCnt; const unsigned c = pw[0] >> 24; unsigned g = s_ordCH[c] ? s_ordCH[c] : 2166136261u;
+            g = (g ^ (unsigned)s_ordBk) * 16777619u; g = (g ^ words) * 16777619u; g = (g ^ pw[0]) * 16777619u; if (words > 1) g = (g ^ pw[1]) * 16777619u;
+            s_ordCH[c] = g; s_ordCN[c]++;
+            if ((unsigned)CameraCnt == s_ordDumpCc) { debugf("[PKT] cc=%d bk=%d w=%u", CameraCnt, s_ordBk, words); for (unsigned i = 0; i < words && i < 14; i++) debugf(" %08x", pw[i]); debugf("\n"); } }
+#endif
+        }
 #endif
         if (__builtin_expect(words != 0, 1)) {
             uintptr_t cur = (uintptr_t)base, end = cur + (words + P_LEN) * sizeof(u_int);
@@ -3074,6 +3084,9 @@ static void d2_native_draw_ot_inner(u_long *ot)
     if (s_d2gpuOvl) rspq_write(s_d2gpuOvl, D2G_CMD_DRAW_END);
 #ifdef D2_STATE_HASH
     { static unsigned peak; if (s_ordB > peak) peak = s_ordB; extern int CameraCnt; debugf("[ORD] cc=%d h=%08x n=%u b=%u peak=%u\n", CameraCnt, s_ordH, s_ordN, s_ordB, peak); }
+#ifdef D2_ORD_CODE
+    { extern int CameraCnt; debugf("[ORC] cc=%d", CameraCnt); for (int c = 0; c < 256; c++) if (s_ordCN[c]) { debugf(" %02x:%08x/%u", c, s_ordCH[c], s_ordCN[c]); s_ordCH[c] = 0; s_ordCN[c] = 0; } debugf("\n"); }
+#endif
 #endif
 }
 
@@ -3312,10 +3325,25 @@ int d2_direct_poly_c(P_TAG *tag, int code)
 } // extern "C"
 
 // ganchos da logica para o motor (main.c): sem D2_LOG nao fazem nada
-void d2_ph_push_logic(void) { d2_ph_push(D2PH_LOGICA); }
+#ifdef D2_STACKFILL
+// teste de palavra de pacote nao inicializada: suja a pilha abaixo do chamador com um padrao (so nas ROMs de teste)
+extern "C" __attribute__((noinline)) void d2_stackfill(void)
+{
+    volatile unsigned buf[3072]; for (int i = 0; i < 3072; i++) buf[i] = (unsigned)D2_STACKFILL;
+}
+#endif
+void d2_ph_push_logic(void) { d2_ph_push(D2PH_LOGICA);
+#ifdef D2_STACKFILL
+    d2_stackfill();
+#endif
+}
 #ifdef D2_STATE_HASH
 extern "C" void d2_state_hash(void);
-void d2_ph_pop_logic(void) { d2_ph_pop(); d2_state_hash(); }
+void d2_ph_pop_logic(void) { d2_ph_pop(); d2_state_hash();
+#ifdef D2_STACKFILL
+    d2_stackfill();
+#endif
+}
 #else
 void d2_ph_pop_logic(void) { d2_ph_pop(); }
 #endif
