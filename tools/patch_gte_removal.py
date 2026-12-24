@@ -170,6 +170,12 @@ def register(P, R):
                            ('setLineF2', '40', '80'), ('setLineG2', '50', '90'), ('setLineF3', '48', '88'), ('setLineG3', '58', '98'), ('setLineF4', '4c', '8c'), ('setLineG4', '5c', '9c')):
         R('PsyCross/include/psx/libgpu.h', r'(#define ' + _m + r'\(p\)\s+setlen\(p, \d+\),\s+setcode\(p, )0x' + _old + r'\)', r'\g<1>0x' + _new + ')')
 
+    # D2-B5 fatia 2: F4/G3/GT3/G4/GT4 nascem como pacotes proprios (F4 0x28->0xe8, G3 0x30->0xf0, GT3 0x34->0xf4, G4 0x38->0xf8, GT4 0x3c->0xfc; bit 1 = semitransparente, bit 0 = sem sombreamento, como no PS1)
+    for _m, _old, _new in (('setPolyF4', '28', 'e8'), ('setPolyG3', '30', 'f0'), ('setPolyGT3', '34', 'f4'), ('setPolyG4', '38', 'f8'), ('setPolyGT4', '3c', 'fc')):
+        R('PsyCross/include/psx/libgpu.h', r'(#define ' + _m + r'\(p\)\s+setlen\(p, \d+\),\s+setcode\(p, )0x' + _old + r'\)', r'\g<1>0x' + _new + ')')
+    R('Game/C/debris.c', r'\| 0x3c000000 \|', r'| 0xfc000000 |')
+    R('Game/C/shadow.c', r"spolys->code = '2';", r"spolys->code = 0xf2;")
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):

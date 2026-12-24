@@ -737,7 +737,7 @@ void PlotBuildingModel(MODEL *model, int rot, _pct *pc)
 				unsigned int fr = ((avg & 255) * (c & 255)) >> 7, fg = (((avg >> 8) & 255) * ((c >> 8) & 255)) >> 7, fb = (((avg >> 16) & 255) * ((c >> 16) & 255)) >> 7;
 				if (fr > 255) fr = 255; if (fg > 255) fg = 255; if (fb > 255) fb = 255;
 				POLY_F4 *pf = (POLY_F4 *)pc->primptr;
-				setlen(pf, 5); setcode(pf, 0x28);
+				setlen(pf, 5); setcode(pf, 0xE8);
 				pf->r0 = (u_char)fr; pf->g0 = (u_char)fg; pf->b0 = (u_char)fb;
 				d2_st_ss(&pf->x0, A->xy);
 				d2_st_ss(&pf->x1, B->xy);

@@ -2821,6 +2821,8 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
     { const int c = tag->code; tag->code = (uint8_t)(c - 0x60); const int n = d2_native_rect(tag); tag->code = (uint8_t)c; return n; }
     if (tag->code >= 0x80 && tag->code < 0xA0)   // D2-B5: linha propria (0x80..0x9F = 0x40..0x5F)
     { const int c = tag->code; tag->code = (uint8_t)(c - 0x40); const int n = d2_native_line(tag); tag->code = (uint8_t)c; return n; }
+    if (tag->code >= 0xF0 || tag->code == 0xE8 || tag->code == 0xEA)   // D2-B5: F4/G3/GT3/G4/GT4 proprios (codigo PS1 + 0xC0)
+    { s_nDirect++; return d2_direct_poly_c(tag, tag->code - 0xC0); }
     const int type = tag->code & 0xF0;
     if (__builtin_expect(type == 0x20 || type == 0x30, 1)) { s_nDirect++; return d2_direct_poly(tag); }
     if (type == 0xE0) return d2_native_drawenv(tag);
