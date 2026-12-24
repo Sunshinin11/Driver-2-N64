@@ -363,6 +363,14 @@ def register(P, R):
     R('Game/C/cosmetic.c', r'\t\tSetRotMatrix\(&\(cp->hd\)\.drawCarMat\);\r?\n(\t\tInitFXPos)', r'\t\t/*d2x*/\n\1')
     P('Game/C/debris.c', "\td2x_SetRotMatrix(&cp->hd.drawCarMat);\n\n\tv1l.vx = cp->hd.where.t[0] - camera_position.vx;", "\t/*d2x*/\n\n\tv1l.vx = cp->hd.where.t[0] - camera_position.vx;")
 
+    # D2-B8 item 3 (lote 3): mapa (overmap.c) com matriz/translacao proprias do arquivo (d2_ovMat/d2_ovTr) em vez do estado global; RotTrans vira d2x_rtv_pos
+    P('Game/C/overmap.c', "void WorldToFullscreenMap2(VECTOR * in, VECTOR * out);\n", "void WorldToFullscreenMap2(VECTOR * in, VECTOR * out);\nstatic MATRIX d2_ovMat; static VECTOR d2_ovTr; /*d2x-ov*/\n")
+    P('Game/C/overmap.c', "\td2x_SetRotMatrix(&map_matrix);\n\td2x_SetTransVector(&translate);\n\n\tMeshWidth", "\td2_ovMat = map_matrix; d2_ovTr = translate; /*d2x-ov*/\n\n\tMeshWidth")
+    P('Game/C/overmap.c', "\td2x_SetRotMatrix(&map_matrix);\n\td2x_SetTransVector(&translate);\n}", "\td2_ovMat = map_matrix; d2_ovTr = translate; /*d2x-ov*/\n}")
+    P('Game/C/overmap.c', "\td2x_SetRotMatrix(&tempMatrix);\n\td2x_SetTransMatrix(&tempMatrix);\n", "\td2_ovMat = tempMatrix; d2_ovTr.vx = tempMatrix.t[0]; d2_ovTr.vy = tempMatrix.t[1]; d2_ovTr.vz = tempMatrix.t[2]; /*d2x-ov*/\n")
+    for _a, _b in (('&MapMesh[i][j], &MapMeshO[i][j]', 'MapMesh'), ('&mesh[count], &meshO[count]', 'mesh'), ('&tempVector, pOverheadMapPosition', 'tv'), ('&pos, out', 'pos')):
+        P('Game/C/overmap.c', "RotTrans(" + _a + ", &flag);", "d2x_rtv_pos(&d2_ovMat, &d2_ovTr, " + _a + "); flag = 0; /*d2x-ov*/")
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):

@@ -16,7 +16,7 @@ SOM = ("/gamesnd.o", "/sound.o", "/mc_snd.o", "/xmplay.o")
 # Campos de som dentro de PLAYER (116 bytes; deslocamentos medidos compilando offsetof com o mesmo compilador e opcoes
 # do jogo): car_is_sounding (byte 75, palavra 72-75) e snd_cam_ang, skidding, wheelnoise, horn, car_sound_timer (88-103)
 PLAYER_SIZE, PLAYER_SOM = 116, ((72, 76), (88, 104))
-RELOGIO = ("gRandomChase", "gChaseNumber", "gLastChase", "horncarflag", "hornchanflag", "lastStepVbl", "FilterFrameTimevE5frame", ".vblcounter", ".aa", "song_pt", ".bss.channels", ".texture_pages", ".texture_cluts", ".tpageloaded")
+RELOGIO = ("_ZL7d2_ovTr", "_ZL8d2_ovMat", "gRandomChase", "gChaseNumber", "gLastChase", "horncarflag", "hornchanflag", "lastStepVbl", "FilterFrameTimevE5frame", ".vblcounter", ".aa", "song_pt", ".bss.channels", ".texture_pages", ".texture_cluts", ".tpageloaded")
 ranges = []
 pending = None
 for line in lines:
