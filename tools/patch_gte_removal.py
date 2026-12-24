@@ -154,6 +154,41 @@ def register(P, R):
     R('Game/C/debris.c',
       r'(?:gte|d2x)_stsxy3\(&poly->x0, &poly->x1, &poly->x2\);\r?\n(\t\taddPrim\(current->ot \+ \(z >> 3\), poly\);)',
       'poly->x0 = (short)ksx[0]; poly->y0 = (short)ksy[0]; poly->x1 = (short)ksx[1]; poly->y1 = (short)ksy[1]; poly->x2 = (short)ksx[2]; poly->y2 = (short)ksy[2];\n\\1')
+    # D2-B6 A3: DrawRainDrops, DisplayLightReflections (debris.c) com camera local e projecao direta; rndrasm.c sem registrador FC
+    R('Game/C/debris.c',
+      r'\t(?:gte|d2x)_SetRotMatrix\(&inv_camera_matrix\);\r?\n\t(?:gte|d2x)_SetTransVector\(&dummy\);\r?\n\r?\n\tRainPtr = gRain;',
+      '\tD2XCam rcam; d2x_cam_mv(&rcam, &inv_camera_matrix, &dummy); /*d2x-rain*/\n\n\tRainPtr = gRain;')
+    R('Game/C/debris.c',
+      r'(?:gte|d2x)_ldv0\(&v\);\r?\n\t\t\t(?:gte|d2x)_rtps\(\);\r?\n\r?\n\t\t\t(?:gte|d2x)_stsxy\(&poly->x0\);',
+      '{ int px, py; unsigned int pz; D2X_PV(rcam, &v, px, py, pz); poly->x0 = (short)px; poly->y0 = (short)py; }')
+    R('Game/C/debris.c',
+      r'\t\t(?:gte|d2x)_ldv0\(&v\);\r?\n\t\t(?:gte|d2x)_rtps\(\);\r?\n\r?\n\t\td2_st_b4\(&poly->r2, col\);',
+      '\t\tint rsx, rsy; unsigned int rsz; D2X_PV(rcam, &v, rsx, rsy, rsz);\n\n\t\td2_st_b4(&poly->r2, col);')
+    R('Game/C/debris.c',
+      r'(?:gte|d2x)_stsxy\(&poly->x2\);\r?\n\r?\n\t\t(?:gte|d2x)_stsz\(&z\);',
+      'poly->x2 = (short)rsx; poly->y2 = (short)rsy;\n\n\t\tz = (int)rsz;')
+    R('Game/C/debris.c',
+      r'\t\t(?:gte|d2x)_SetTransVector\(v1\);\r?\n\r?\n\t\tApply_Inv_CameraMatrix\(v1\);\r?\n\r?\n\t\t(?:gte|d2x)_SetTransVector\(v1\);\r?\n\t\t(?:gte|d2x)_SetRotMatrix\(&face_camera\);',
+      '\t\tApply_Inv_CameraMatrix(v1);\n\n\t\tD2XCam lcam; d2x_cam_mv(&lcam, &face_camera, v1); /*d2x-lrefl*/')
+    R('Game/C/debris.c',
+      r'\t\t(?:gte|d2x)_ldv0\(&vert\[0\]\);\r?\n\r?\n\t\t(?:gte|d2x)_rtps\(\);\r?\n\r?\n\t\t(?:gte|d2x)_stsz\(&z\);',
+      '\t\tint lx[4], ly[4]; unsigned int lz[4];\n\t\tD2X_PV(lcam, &vert[0], lx[0], ly[0], lz[0]);\n\t\tz = (int)lz[0];')
+    R('Game/C/debris.c',
+      r'(?:gte|d2x)_stsxy\(&poly->x0\);\r?\n\r?\n\t\t\tvert\[2\]\.vy = \(z >> 3\) \+ 0xfa;',
+      'poly->x0 = (short)lx[0]; poly->y0 = (short)ly[0];\n\n\t\t\tvert[2].vy = (z >> 3) + 0xfa;')
+    R('Game/C/debris.c',
+      r'(?:gte|d2x)_ldv3\(&vert\[1\], &vert\[2\], &vert\[3\]\);\r?\n\r?\n\t\t\t(?:gte|d2x)_rtpt\(\);\r?\n\r?\n\t\t\t(?:gte|d2x)_stsxy3\(&poly->x1, &poly->x2, &poly->x3\);',
+      'D2X_PV(lcam, &vert[1], lx[1], ly[1], lz[1]); D2X_PV(lcam, &vert[2], lx[2], ly[2], lz[2]); D2X_PV(lcam, &vert[3], lx[3], ly[3], lz[3]);\n\t\t\tpoly->x1 = (short)lx[1]; poly->y1 = (short)ly[1]; poly->x2 = (short)lx[2]; poly->y2 = (short)ly[2]; poly->x3 = (short)lx[3]; poly->y3 = (short)ly[3];')
+    R('Game/ASM/rndrasm.c', r'(?:gte|d2x)_ldfc\(&camera_position\);', 'd2_camvec = camera_position; /*d2x-fc*/')
+    R('Game/ASM/rndrasm.c', r'\t(?:gte|d2x)_stfc\(&vfc\);', '\tvfc = d2_camvec; /*d2x-fc*/')
+    R('Game/ASM/rndrasm.c', r'#define FRUSTUM_THRESHOLD \(-80\)\r?\n(?!VECTOR d2_camvec)', '#define FRUSTUM_THRESHOLD (-80)\nVECTOR d2_camvec; /*d2x-fc*/\n')
+    # D2-B6 B1: tabela de pacotes de 0x38000 bytes por quadro no N64 (era 0x50000): o maior quadro medido usa 40 KB (hash [ORD], rota de 3471 quadros);
+    # os limites do motor (draw.c/main.c, 'livre < 40000..60000') sao relativos a PRIMTAB_SIZE e ficam em 164..189 KB usados, 4x o pico medido
+    P('Game/C/system.h', "#\tdefine PRIMTAB_SIZE 0x50000", "#\tifndef D2_PRIMTAB_BYTES\n#\t\tdefine D2_PRIMTAB_BYTES 0x38000\n#\tendif\n#\tdefine PRIMTAB_SIZE D2_PRIMTAB_BYTES")
+    # D2-B6 A4: DrawTyreTracks com camera local (sem carregar rotacao/translacao no estado do modelo)
+    R('Game/C/shadow.c',
+      r'\t(?:gte|d2x)_SetRotMatrix\(&inv_camera_matrix\);\r?\n\t(?:gte|d2x)_SetTransVector\(&dummy\);\r?\n\r?\n\tD2XCam cam;\r?\n\t(?:gte|d2x)_cam\(&cam\);',
+      '\tD2XCam cam; d2x_cam_mv(&cam, &inv_camera_matrix, &dummy); /*d2x-tyre*/')
     # D2-1f: plotCarPolyGT3 direto (a cor vem de nlist[].pad, nao do GTE; setrgbc fica por causa das outras funcoes)
     R('Game/C/cars.c',
       r'\t\td2_vc_car_rtpt3\(indices\);\r?\n\t\t(?:gte|d2x)_nclip\(\);\r?\n\r?\n\t\t(?:gte|d2x)_stopz\(&Z\);\r?\n\r?\n\t\t(?:gte|d2x)_avsz3\(\);\r?\n\t\t\r?\n\t\t(?:gte|d2x)_stotz\(&otz\);',

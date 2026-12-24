@@ -3042,7 +3042,7 @@ static void d2_native_draw_ot_inner(u_long *ot)
     }
     if (s_d2gpuOvl) rspq_write(s_d2gpuOvl, D2G_CMD_DRAW_END);
 #ifdef D2_STATE_HASH
-    { static unsigned peak; if (s_ordB > peak) peak = s_ordB; debugf("[ORD] h=%08x n=%u b=%u peak=%u\n", s_ordH, s_ordN, s_ordB, peak); }
+    { static unsigned peak; if (s_ordB > peak) peak = s_ordB; extern int CameraCnt; debugf("[ORD] cc=%d h=%08x n=%u b=%u peak=%u\n", CameraCnt, s_ordH, s_ordN, s_ordB, peak); }
 #endif
 }
 

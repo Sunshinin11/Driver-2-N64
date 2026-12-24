@@ -1627,7 +1627,7 @@ P('Game/C/draw.c',
   "// [D] [T]\n#ifdef D2_DIST_BAL\n#pragma push_macro(\"DRAW_LOD_DIST_HIGH\")",
   "#ifdef D2_RSP_PROJ\nextern \"C\" void d2_vp_begin(void);\nextern \"C\" void d2_vp_add(const void *verts, int n, const void *mtx, const int *tr);\nextern \"C\" void d2_vp_kick(void);\nextern \"C\" void d2_vp_use(int on);\n"
   "// mesmos limites de LOD que DrawAllBuildings (com D2_DIST_BAL ela os redefine logo abaixo). Se divergirem, o modelo pedido nao\n// confere em vc_begin e o predio e projetado na CPU: so perde o ganho.\n#ifdef D2_DIST_BAL\n#define VP_LOD_HIGH 3000\n#define VP_LOD_LOW 6000\n#else\n#define VP_LOD_HIGH DRAW_LOD_DIST_HIGH\n#define VP_LOD_LOW DRAW_LOD_DIST_LOW\n#endif\n"
-  "static void D2VpPrepass(CELL_OBJECT** objects, int num_buildings)\n{\n\tVECTOR vfc;\n\td2x_stfc(&vfc);\n\tMATRIX& lc = inv_camera_matrix;\n"
+  "static void D2VpPrepass(CELL_OBJECT** objects, int num_buildings)\n{\n\tVECTOR vfc;\n\textern VECTOR d2_camvec; vfc = d2_camvec; /*d2x-fc*/\n\tMATRIX& lc = inv_camera_matrix;\n"
   "\twhile (num_buildings-- > 0)\n\t{\n\t\tCELL_OBJECT* cop = *objects++;\n\t\tSVECTOR local;\n\t\tVECTOR vec;\n\t\tVecSubtract(&local, &cop->pos, &vfc);\n"
   "\t\tvec.vx = FIXED(lc.m[0][0] * local.vx + lc.m[0][1] * local.vy + lc.m[0][2] * local.vz);\n"
   "\t\tvec.vy = FIXED(lc.m[1][0] * local.vx + lc.m[1][1] * local.vy + lc.m[1][2] * local.vz);\n"
