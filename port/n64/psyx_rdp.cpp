@@ -2813,6 +2813,35 @@ static int d2_native_drawenv_own(P_TAG *tag)
     activeDrawEnv.dtd = b[10] & 1; activeDrawEnv.dfe = (b[10] >> 1) & 1;
     return isEnv ? 5 : 1;
 }
+// D2-B8: DR_AREA (0xA1), DR_MODE (0xA2), DR_MOVE (0xA3), DR_LOAD (0xA5) com campos proprios, sem palavras de comando GP0
+static int d2_native_dr_own(P_TAG *tag)
+{
+    const unsigned char *b = (const unsigned char *)tag;
+    const unsigned short *h = (const unsigned short *)b;
+    switch (b[11])
+    {
+    case 0xA1:   // area: x0 @8, x1 baixo @10, y0|x1alto<<10 @12, y1 @14
+    {
+        const int x0 = h[4] & 0x3FF, x1 = b[10] | (((h[6] >> 10) & 3) << 8), y0 = h[6] & 0x3FF, y1 = h[7] & 0x3FF;
+        s_envDirty = true;
+        activeDrawEnv.clip.x = x0; activeDrawEnv.clip.y = y0; activeDrawEnv.clip.w = x1 - x0; activeDrawEnv.clip.h = y1 - y0;
+        return 2;
+    }
+    case 0xA2:   // modo: tpage @8, flags @10 (bit0 dtd, bit1 dfe, bit2 sem janela de textura), janela w,h,x,y @12..15
+        activeDrawEnv.tpage = h[4] & 0x1FF; activeDrawEnv.dtd = b[10] & 1; activeDrawEnv.dfe = (b[10] >> 1) & 1;
+        if (!(b[10] & 4)) { activeDrawEnv.tw.w = b[12]; activeDrawEnv.tw.h = b[13]; activeDrawEnv.tw.x = b[14]; activeDrawEnv.tw.y = b[15]; }
+        return 2;
+    case 0xA3:   // copia VRAM->VRAM: origem x,y,w,h @12..18, destino x,y @20,22
+        GR_CopyVRAM(NULL, (short)h[6], (short)h[7], (short)h[8], (short)h[9], (short)h[10], (short)h[11]);
+        return 5;
+    default:     // 0xA5, carga: retangulo x,y,w,h @12..18 e dados a partir de @20
+    {
+        const DR_LOAD *p = (const DR_LOAD *)tag;
+        GR_CopyVRAM((unsigned short *)p->p, 0, 0, (short)h[8], (short)h[9], (short)h[6], (short)h[7]);
+        return getlen(tag);
+    }
+    }
+}
 extern "C" int d2_native_dispatch(P_TAG *tag)
 {
 #if D2_LOG
@@ -2840,6 +2869,7 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
     if (tag->code >= 0x80 && tag->code < 0xA0)   // D2-B5: linha propria (0x80..0x9F = 0x40..0x5F)
     { const int c = tag->code; tag->code = (uint8_t)(c - 0x40); const int n = d2_native_line(tag); tag->code = (uint8_t)c; return n; }
     if (tag->code == 0xA4 || tag->code == 0xA6) return d2_native_drawenv_own(tag);
+    if (tag->code == 0xA1 || tag->code == 0xA2 || tag->code == 0xA3 || tag->code == 0xA5) return d2_native_dr_own(tag);   // D2-B8: DR_AREA/DR_MODE/DR_MOVE/DR_LOAD com campos proprios
     if (tag->code >= 0xA8 && tag->code <= 0xAF) { s_nDirect++; return d2_direct_poly_c(tag, tag->code - 0x88); }   // D2-B7: F3/FT3 proprios (codigo PS1 + 0x88)
     if (tag->code >= 0xF0 || tag->code == 0xE8 || tag->code == 0xEA)   // D2-B5: F4/G3/GT3/G4/GT4 proprios (codigo PS1 + 0xC0)
     { s_nDirect++; return d2_direct_poly_c(tag, tag->code - 0xC0); }

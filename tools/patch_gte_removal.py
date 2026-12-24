@@ -282,6 +282,87 @@ def register(P, R):
 	setlen(dr_env, 5);
 }""", re.S)
 
+    # D2-B8 item 1: DR_MODE (0xA2), DR_AREA (0xA1), DR_MOVE (0xA3), DR_LOAD (0xA5) com campos proprios (sem palavras de comando GP0 0xE1..0xE4/0x01/0x80/0xA0)
+    R('PsyCross/include/psx/libgpu.h', r'(#define setDrawMode\(p, dfe, dtd, tpage, tw\) \t\t\\\n)\t\tsetlen\(p, 3\),\t\t\t\t\t\\\n\t\t\(\(p\)->code\[0\] = PSX_LEW\(_get_mode\(dfe, dtd, tpage\)\)\),\t\\\n\t\t\(\(p\)->code\[1\] = PSX_LEW\(_get_tw\(\(RECT16 \*\)tw\)\)\)',
+      'static inline void d2_set_mode_pkt(void *p, int dfe, int dtd, int tpage, const short *tw) { unsigned char *b = (unsigned char *)p; *(unsigned short *)(b + 8) = (unsigned short)(tpage & 0x1ff); b[10] = (unsigned char)((dtd ? 1 : 0) | (dfe ? 2 : 0) | (tw ? 0 : 4)); b[11] = 0xA2; if (tw) { b[12] = (unsigned char)(((256 - tw[2]) >> 3) & 0x1F); b[13] = (unsigned char)(((256 - tw[3]) >> 3) & 0x1F); b[14] = (unsigned char)((tw[0] >> 3) & 0x1F); b[15] = (unsigned char)((tw[1] >> 3) & 0x1F); } }\n'
+      + r'\1' + '\t\tsetlen(p, 2),\t\t\t\t\t\\\n\t\td2_set_mode_pkt(p, dfe, dtd, tpage, (const short *)(tw))')
+    R('PsyCross/include/psx/libgpu.h', r'\(\(pt\)->code\[0\] = PSX_LEW\(0xa0000000\)\),', '(((unsigned char *)(pt))[11] = 0xA5, ((unsigned char *)(pt))[8] = ((unsigned char *)(pt))[9] = ((unsigned char *)(pt))[10] = 0),')
+    R('PsyCross/include/psx/libgpu.h', r'\(\(pt\)->p\[_get_len\(rect\)-4\] = 0x01000000\)', '(0)')
+    R('PsyCross/include/psx/libgpu.h', r'\(\(void\)0\)(\t\\\n\t\) : \( \\)', r'(0)\1')
+    R('PsyCross/src/psx/LIBGPU.C', r'void SetDrawArea\(DR_AREA\* p, RECT16\* r\)\n\{.*?\n\tsetlen\(p, 2\);\n\}',
+      lambda m: """void SetDrawArea(DR_AREA* p, RECT16* r)
+{
+	/* D2-B8: campos proprios (0xA1): x0 @8, x1 baixo @10, y0|x1 alto<<10 @12, y1 @14 */
+	unsigned char *b = (unsigned char *)p;
+	const int x0 = r->x & 0x3FF, y0 = r->y & 0x3FF, x1 = (r->x + r->w) & 0x3FF, y1 = (r->y + r->h) & 0x3FF;
+	*(unsigned short *)(b + 8) = (unsigned short)x0; b[10] = (unsigned char)(x1 & 0xFF); b[11] = 0xA1;
+	*(unsigned short *)(b + 12) = (unsigned short)(y0 | ((x1 >> 8) << 10)); *(unsigned short *)(b + 14) = (unsigned short)y1;
+
+	setlen(p, 2);
+}""", re.S)
+    R('PsyCross/src/psx/LIBGPU.C', r'void SetDrawMove\(DR_MOVE\* p, RECT16\* rect, int x, int y\)\n\{.*?\n\tsetlen\(p, len\);\n\}',
+      lambda m: """void SetDrawMove(DR_MOVE* p, RECT16* rect, int x, int y)
+{
+	char len;
+
+	len = 5;
+
+	if (rect->w == 0 || rect->h == 0)
+		len = 0;
+
+	/* D2-B8: campos proprios (0xA3): origem x,y,w,h @12..18, destino x,y @20,22 */
+	unsigned char *b = (unsigned char *)p;
+	b[8] = b[9] = b[10] = 0; b[11] = 0xA3;
+	short *s = (short *)(b + 12);
+	s[0] = rect->x; s[1] = rect->y; s[2] = rect->w; s[3] = rect->h; s[4] = (short)x; s[5] = (short)y;
+
+	setlen(p, len);
+}""", re.S)
+
+    # D2-B8 item 3 (lote 1): rotacao de vetor com a matriz explicita (_MatrixRotateM) e camera local (d2x_cam_mv) em vez de SetRotMatrix/SetTransVector globais
+    P('Game/C/convert.c',
+      "void _MatrixRotate(VECTOR *pos)\n{\n\tVECTOR temp;\n\n\tApplyRotMatrixLV(pos, &temp);\n\n\tpos->vx = temp.vx;\n\tpos->vy = temp.vy;\n\tpos->vz = temp.vz;\n}\n",
+      "void _MatrixRotate(VECTOR *pos)\n{\n\tVECTOR temp;\n\n\tApplyRotMatrixLV(pos, &temp);\n\n\tpos->vx = temp.vx;\n\tpos->vy = temp.vy;\n\tpos->vz = temp.vz;\n}\n\n/*d2x-rm*/ void _MatrixRotateM(const MATRIX *m, VECTOR *pos)\n{\n\tVECTOR temp;\n\n\td2x_rot_lv(m, pos, &temp);\n\n\tpos->vx = temp.vx;\n\tpos->vy = temp.vy;\n\tpos->vz = temp.vz;\n}\n")
+    P('Game/C/convert.h', "extern void _MatrixRotate(VECTOR *pos); // 0x0002D51C", "extern void _MatrixRotate(VECTOR *pos); // 0x0002D51C\nextern void _MatrixRotateM(const MATRIX *m, VECTOR *pos); /*d2x-rm*/")
+    P('Game/C/denting.c', "\tSetRotMatrix(&cp->hd.where);\n\t_MatrixRotate(&gHubcap.Position);\n", "\t_MatrixRotateM(&cp->hd.where, &gHubcap.Position); /*d2x*/\n")
+    P('Game/C/denting.c', "\t\tSetRotMatrix(&inv_camera_matrix);\n\n\t\t_MatrixRotate(&Position);\n", "\t\t_MatrixRotateM(&inv_camera_matrix, &Position); /*d2x*/\n")
+    P('Game/C/shadow.c', "\tSetRotMatrix(&cp->hd.where);\n\n\ttrack = 0;", "\t/*d2x*/\n\n\ttrack = 0;")
+    P('Game/C/shadow.c', "\t\t_MatrixRotate(&WheelPos);\n\n\t\tWheelPos.vx += CarPos.vx;", "\t\t_MatrixRotateM(&cp->hd.where, &WheelPos); /*d2x*/\n\n\t\tWheelPos.vx += CarPos.vx;")
+    P('Game/C/camera.c', "\t\t\tSetRotMatrix(&cp->hd.drawCarMat);\n\t\t\t_MatrixRotate(&viewer_position);\n", "\t\t\t_MatrixRotateM(&cp->hd.drawCarMat, &viewer_position); /*d2x*/\n")
+    P('Game/C/debris.c',
+      "\t\t\tif (j == 1)\n\t\t\t\tSetRotMatrix(&leaf_mat);\n\t\t\telse\n\t\t\t\tSetRotMatrix(&debris_mat);\n\n\t\t\ttemptri = *debris_data[j];\n\n\t\t\t_MatrixRotate((VECTOR *)&temptri.v0);\n\t\t\t_MatrixRotate((VECTOR *)&temptri.v1);\n\t\t\t_MatrixRotate((VECTOR *)&temptri.v2);\n",
+      "\t\t\t/*d2x*/ const MATRIX *rotm = (j == 1) ? &leaf_mat : &debris_mat;\n\n\t\t\ttemptri = *debris_data[j];\n\n\t\t\t_MatrixRotateM(rotm, (VECTOR *)&temptri.v0);\n\t\t\t_MatrixRotateM(rotm, (VECTOR *)&temptri.v1);\n\t\t\t_MatrixRotateM(rotm, (VECTOR *)&temptri.v2);\n")
+    P('Game/C/drivinggames.c', "\td2x_SetRotMatrix(&inv_camera_matrix);\n\n\t_MatrixRotate(&pos);\n\tRenderModel(gTrailblazerConeModel", "\t_MatrixRotateM(&inv_camera_matrix, &pos); /*d2x*/\n\tRenderModel(gTrailblazerConeModel")
+    P('Game/C/event.c', "\n\t\t\t\t\t\t\t\td2x_SetRotMatrix(&inv_camera_matrix);\n\n\t\t\t\t\t\t\t\t_MatrixRotate(&pos);\n", "\n\t\t\t\t\t\t\t\t_MatrixRotateM(&inv_camera_matrix, &pos); /*d2x*/\n")
+    P('Game/C/event.c', "\n\t\t\t\t\t\t\t\t\t\td2x_SetRotMatrix(&inv_camera_matrix);\n\n\t\t\t\t\t\t\t\t\t\t_MatrixRotate(&pos);\n", "\n\t\t\t\t\t\t\t\t\t\t_MatrixRotateM(&inv_camera_matrix, &pos); /*d2x*/\n")
+    # camera local (matriz + translacao do chamador) em vez do estado global
+    P('Game/C/targets.c', "\td2x_SetRotMatrix(&identity);\n\td2x_SetTransVector(&tempVec);\n\n\tnumTris", "\t/*d2x*/\n\n\tnumTris")
+    P('Game/C/targets.c', "/*d2x-tg*/ D2XCam tgc; d2x_cam(&tgc);", "/*d2x-tg*/ D2XCam tgc; d2x_cam_mv(&tgc, &identity, &tempVec);")
+    P('Game/C/targets.c', "\td2x_SetRotMatrix(&identity);\n\td2x_SetTransVector(&dummy);\n\t/*d2x-zn*/ D2XCam zcam; d2x_cam(&zcam);", "\t/*d2x-zn*/ D2XCam zcam; d2x_cam_mv(&zcam, &identity, &dummy);")
+    P('Game/C/sky.c', "\td2x_SetRotMatrix(&inv_camera_matrix);\n\td2x_SetTransVector(&dummy);\n\n\t/*d2x-sf*/ D2XCam scam; d2x_cam(&scam);", "\t/*d2x-sf*/ D2XCam scam; d2x_cam_mv(&scam, &inv_camera_matrix, &dummy);")
+    P('Game/C/event.c', "\td2x_SetRotMatrix(&inv_camera_matrix);\n\td2x_SetTransVector(&dummy);\n\n\t/*d2x-rt*/ D2XCam rcam; d2x_cam(&rcam);", "\t/*d2x-rt*/ D2XCam rcam; d2x_cam_mv(&rcam, &inv_camera_matrix, &dummy);")
+    P('Game/C/job_fx.c', "\tApply_Inv_CameraMatrix(&v);\n\td2x_SetTransVector(&v);\n", "\tApply_Inv_CameraMatrix(&v); /*d2x*/\n")
+    P('Game/C/job_fx.c', "\t\tMulMatrix0(&inv_camera_matrix, &SS, &workmatrix);\n\n\t\td2x_SetRotMatrix(&workmatrix);\n", "\t\tMulMatrix0(&inv_camera_matrix, &SS, &workmatrix); /*d2x*/\n")
+    P('Game/C/job_fx.c', "\t\tMulMatrix0(&inv_camera_matrix, &SS, &workmatrix);\n\t\td2x_SetRotMatrix(&workmatrix);\n", "\t\tMulMatrix0(&inv_camera_matrix, &SS, &workmatrix); /*d2x2*/\n")
+    P('Game/C/job_fx.c', "for (j = 0; j < 12; j++)\n\t\t{\n\t\t\tpoly = (POLY_FT4*)current->primptr;\n\n\t\t\t/*d2x-ex*/ D2XCam jc; d2x_cam(&jc);", "for (j = 0; j < 12; j++)\n\t\t{\n\t\t\tpoly = (POLY_FT4*)current->primptr;\n\n\t\t\t/*d2x-ex*/ D2XCam jc; d2x_cam_mv(&jc, &workmatrix, &v);")
+    P('Game/C/job_fx.c', "for (j = 0; j < 8; j++)\n\t\t{\n\t\t\tpoly = (POLY_FT4 *)current->primptr;\n\n\t\t\t/*d2x-ex*/ D2XCam jc; d2x_cam(&jc);", "for (j = 0; j < 8; j++)\n\t\t{\n\t\t\tpoly = (POLY_FT4 *)current->primptr;\n\n\t\t\t/*d2x-ex*/ D2XCam jc; d2x_cam_mv(&jc, &workmatrix, &v);")
+    # ceu: PlotHorizonMDL recebe a camera como parametro
+    P('Game/C/sky.c', "void PlotHorizonMDL(MODEL* model, int horizontaboffset, RGB16* skycolor)\n{", "void PlotHorizonMDL(MODEL* model, int horizontaboffset, RGB16* skycolor, const D2XCam* hcamp /*d2x-hz*/)\n{")
+    P('Game/C/sky.c', "\tD2XCam hcam; d2x_cam(&hcam);\n", "\tD2XCam hcam = *hcamp;\n")
+    P('Game/C/sky.c', "\td2x_SetRotMatrix(&inv_camera_matrix);\n\td2x_SetTransVector(&skyOfs);\n", "\tD2XCam skycam; d2x_cam_mv(&skycam, &inv_camera_matrix, &skyOfs); /*d2x-hz*/\n")
+    R('Game/C/sky.c', r'(PlotHorizonMDL\(modelpointers\[\d\], HorizonLookup\[GameLevel\]\[\d\], &skycolor)\)', r'\1, &skycam)')
+
+    # D2-B8 item 3 (lote 2): rodas com camera como parametro; Set redundantes antes de InitFXPos (que carrega a propria matriz); ComputeCarLightingLevels sem SetRotMatrix morto
+    P('Game/C/cars.c', "\tInvertMatrix(&cp->hd.where, &scratchPadMat);\n\tSetRotMatrix(&scratchPadMat);\n", "\tInvertMatrix(&cp->hd.where, &scratchPadMat); /*d2x*/\n")
+    P('Game/C/cars.c', "void DrawWheelObject(MODEL* model, SVECTOR* verts, int transparent, int wheelnum)\n{", "void DrawWheelObject(MODEL* model, SVECTOR* verts, int transparent, int wheelnum, const D2XCam* wcamp /*d2x-wc*/)\n{")
+    P('Game/C/cars.c', "\tD2XCam wcam; d2x_cam(&wcam);\n", "\tD2XCam wcam = *wcamp; /*d2x-wc*/\n")
+    P('Game/C/cars.c',
+      "\t\td2x_SetRotMatrix(RearMatrix);\n\t\td2x_ldv0(&sWheelPos);\n\n\t\td2x_rtv0();\n\n\t\td2x_stlvl(&WheelPos);\n\n\t\tWheelPos.vx += pos->vx;\n\t\tWheelPos.vy += pos->vy;\n\t\tWheelPos.vz += pos->vz;\n\n\t\td2x_SetTransVector(&WheelPos);\n\n\t\tif ((wheelnum & 1) == 0) \n\t\t{\n\t\t\td2x_SetRotMatrix(&FrontMatrix);\n\t\t}\n\n\t\tDrawWheelObject(model, VertPtr, TransparentObject, wheelnum);\n",
+      "\t\t/*d2x-wc*/ SVECTOR wrot; d2x_rt_sv(RearMatrix, &sWheelPos, &wrot);\n\t\tWheelPos.vx = wrot.vx; WheelPos.vy = wrot.vy; WheelPos.vz = wrot.vz;\n\n\t\tWheelPos.vx += pos->vx;\n\t\tWheelPos.vy += pos->vy;\n\t\tWheelPos.vz += pos->vz;\n\n\t\tD2XCam wcam_; d2x_cam_mv(&wcam_, ((wheelnum & 1) == 0) ? &FrontMatrix : RearMatrix, &WheelPos);\n\n\t\tDrawWheelObject(model, VertPtr, TransparentObject, wheelnum, &wcam_);\n")
+    R('Game/C/cosmetic.c', r'\t\td2x_SetRotMatrix\(cp->hd\.drawCarMat\.m\);\r?\n\r?\n(\t\tInitFXPos)', r'\t\t/*d2x*/\n\n\1')
+    R('Game/C/cosmetic.c', r'\t\tSetRotMatrix\(&\(cp->hd\)\.drawCarMat\);\r?\n(\t\tInitFXPos)', r'\t\t/*d2x*/\n\1')
+    P('Game/C/debris.c', "\td2x_SetRotMatrix(&cp->hd.drawCarMat);\n\n\tv1l.vx = cp->hd.where.t[0] - camera_position.vx;", "\t/*d2x*/\n\n\tv1l.vx = cp->hd.where.t[0] - camera_position.vx;")
+
     # D2-1b: FrustrumCheck/FrustrumCheck16 com o produto matriz de luz x vetor direto (sem LDSV/LLIR/STLVNL do modelo)
     for _fn, _rxargs, _args, _src in (('FrustrumCheck16', r'PACKED_CELL_OBJECT\* pcop, int bounding_sphere', 'PACKED_CELL_OBJECT* pcop, int bounding_sphere', '&pcop->pos'),
                                       ('FrustrumCheck', r'VECTOR\* pos, int bounding_sphere', 'VECTOR* pos, int bounding_sphere', 'pos')):

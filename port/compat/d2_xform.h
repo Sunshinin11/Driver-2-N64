@@ -113,6 +113,27 @@ static inline int d2x_otz3(unsigned int z1, unsigned int z2, unsigned int z3)
 { const long long m = (long long)d2xf.zsf3 * (int)(z1 + z2 + z3); return d2x_clamp((int)(m >> 12), 0, 0xffff); }
 static inline int d2x_otz4(unsigned int z0, unsigned int z1, unsigned int z2, unsigned int z3)
 { const long long m = (long long)d2xf.zsf4 * (int)(z0 + z1 + z2 + z3); return d2x_clamp((int)(m >> 12), 0, 0xffff); }
+/* ApplyRotMatrixLV com a matriz explicita (a conta do PsyQ em partes alta/baixa de 15 bits), sem o modelo de registradores */
+static inline void d2x_rot_lv(const MATRIX *M, const VECTOR *v0, VECTOR *v1)
+{
+	const int in[3] = { v0->vx, v0->vy, v0->vz };
+	int lo[3], hi[3], r;
+	for (r = 0; r < 3; r++)
+	{
+		if (in[r] < 0) { lo[r] = -(-in[r] >> 0xf); hi[r] = -(-in[r] & 0x7fff); }
+		else { lo[r] = in[r] >> 0xf; hi[r] = in[r] & 0x7fff; }
+	}
+	const int l0 = (short)lo[0], l1 = (short)lo[1], l2 = (short)lo[2], h0 = (short)hi[0], h1 = (short)hi[1], h2 = (short)hi[2];
+	int o[3];
+	for (r = 0; r < 3; r++)
+	{
+		const int a = (int)((long long)(M->m[r][0] * l0) + (M->m[r][1] * l1) + (M->m[r][2] * l2));
+		const int b = (int)(((long long)(M->m[r][0] * h0) + (M->m[r][1] * h1) + (M->m[r][2] * h2)) >> 12);
+		o[r] = b + a * 8;
+	}
+	v1->vx = o[0]; v1->vy = o[1]; v1->vz = o[2];
+}
+
 /* saida = (M * v) >> 12 + pos   (equivale a SetRotMatrix(M); SetTransVector(pos); LDV0; RTV0TR; STLVNL; o vetor pos entra como translacao) */
 static inline void d2x_rtv_pos(const MATRIX *M, const VECTOR *pos, const SVECTOR *v, VECTOR *o)
 {
