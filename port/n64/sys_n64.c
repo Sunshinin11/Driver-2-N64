@@ -25,9 +25,40 @@ __attribute__((aligned(8192), section(".bss.d2_dc_anchor"))) char d2_dc_anchor_b
 __attribute__((aligned(8192), section(".bss.d2_hotend"))) char d2_dc_hotend_bss[16];
 void d2_dc_anchor_keep(void) { __asm__ volatile("" :: "r"(d2_dc_anchor_data), "r"(d2_dc_anchor_bss), "r"(d2_dc_hotend_bss)); }
 
+// ---------------------------------------------------------------- vibracao (Rumble Pak)
+// O motor so liga e desliga. O nivel que o jogo pede (0..255, uma vez por passo de logica, 30 por segundo) vira pulsos: a cada passo o nivel
+// soma num acumulador e o motor liga quando ele passa de 255. Um golpe forte fica ligado direto; grama a 60/255 liga 1 passo em cada 4.
+// O comando so vai ao controle quando o estado muda; o desligar vai duas vezes, para um comando perdido nao deixar o motor preso.
+static volatile struct { uint8_t on, off_again; uint16_t acc; int vbl; } s_rum[2];
+static inline joypad_port_t rum_port(int pad) { return pad ? JOYPAD_PORT_2 : JOYPAD_PORT_1; }
+int d2_rumble_present(int pad) { return joypad_get_rumble_supported(rum_port(pad)); }
+void d2_rumble_set(int pad, int level)
+{
+    if (pad < 0 || pad > 1) return;
+    bool on = false;
+    if (level <= 0) s_rum[pad].acc = 0;
+    else { const int a = s_rum[pad].acc + level; on = a >= 255; s_rum[pad].acc = on ? (a - 255 > 255 ? 255 : a - 255) : a; }
+    s_rum[pad].vbl = vbl_count;
+    if (on == s_rum[pad].on && !s_rum[pad].off_again) return;
+    s_rum[pad].off_again = on ? 0 : s_rum[pad].on;
+    s_rum[pad].on = on;
+    if (d2_rumble_present(pad)) joypad_set_rumble_active(rum_port(pad), on);
+}
+// o jogo parou de ler o controle com o motor ligado (carga, video): desliga depois de 1/4 de segundo
+static inline void rumble_watchdog(void)
+{
+    for (int i = 0; i < 2; i++)
+        if (s_rum[i].on && vbl_count - s_rum[i].vbl > 15)
+        {
+            s_rum[i].on = 0; s_rum[i].off_again = 1; s_rum[i].acc = 0;
+            if (d2_rumble_present(i)) joypad_set_rumble_active(rum_port(i), false);
+        }
+}
+
 static void vi_handler(void)
 {
     vbl_count++;
+    rumble_watchdog();
     d2_hang_report();
 }
 
