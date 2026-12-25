@@ -13,7 +13,11 @@
         RSPQ_DefineCommand D2G_Cmd_PolyFT4W,     36  # 7
         RSPQ_DefineCommand D2G_Cmd_PolyGT3W,     36  # 8
         RSPQ_DefineCommand D2G_Cmd_GroundW,      60  # 9
+#ifdef D2_ZBUFFER
+        RSPQ_DefineCommand D2G_Cmd_PolyGT3Z,     56  # 10
+#else
         RSPQ_DefineCommand D2G_Cmd_SplitW,       48  # 10
+#endif
     RSPQ_EndOverlayHeader
 
     RSPQ_BeginSavedState
@@ -213,9 +217,11 @@ D2G_SendTri2:
     addi s3, t7, %lo(D2G_OUTPUT_BUFFER)
     xor t7, 0xB0
     sb t7, %lo(D2G_OUTPUT_OFFSET)
+#ifndef D2_ZBUFFER
     lh t1, %lo(D2G_SPL_FT)
     bgez t1, D2G_SplitNext
     nop
+#endif
     j RSPQ_Loop
     nop
     .endfunc
@@ -482,6 +488,30 @@ D2G_WinMiss:
     sw t2, 0x04(s0)
     addi s0, 8
 D2G_BindEnd:
+#ifdef D2_ZBUFFER
+    # --- perspectiva (v0) e Z (s1: 0 = sem Z, 0x20 = so grava, 0x30 = testa e grava)
+    lw t0, %lo(RDPQ_OTHER_MODES)
+    lw t1, %lo(RDPQ_OTHER_MODES) + 4
+    lui t3, 0x0008
+    and t2, t0, t3
+    bne t2, v0, 7f
+    andi t4, t1, 0x30
+    beq t4, s1, 6f
+7:  or t0, t0, t3
+    xor t0, t0, t3
+    or t0, t0, v0
+    ori t1, t1, 0x30
+    xori t1, t1, 0x30
+    or t1, t1, s1
+    jal D2G_Syncs
+    sw t0, %lo(RDPQ_OTHER_MODES)
+    sw t1, %lo(RDPQ_OTHER_MODES) + 4
+    sw t0, 0x00(s0)
+    li t2, 0xEF
+    sb t2, 0x00(s0)
+    sw t1, 0x04(s0)
+    addi s0, 8
+#else
     # --- perspectiva
     lw t0, %lo(RDPQ_OTHER_MODES)
     lui t1, 0x0008
@@ -496,6 +526,7 @@ D2G_BindEnd:
     sb t2, 0x00(s0)
     sw t1, 0x04(s0)
     addi s0, 8
+#endif
 6:
     li t0, %lo(RDPQ_CMD_STAGING)
     beq s0, t0, D2G_BindRet
@@ -541,7 +572,11 @@ D2G_Cmd_Bind:
     beqz t0, 1f
     li t1, 0xFF
     sb t1, %lo(D2G_W_PAGE)
-1:  jal D2G_Bind
+1:
+#ifdef D2_ZBUFFER
+    li s1, 0
+#endif
+    jal D2G_Bind
     li v0, 0
     j RSPQ_Loop
     nop
@@ -552,6 +587,9 @@ D2G_Cmd_Bind:
     #############################################################
     .func D2G_Cmd_PolyFT4W
 D2G_Cmd_PolyFT4W:
+#ifdef D2_ZBUFFER
+    li s1, 0
+#endif
     li v0, 0
     lhu t0, CMD_ADDR(26, 36)
     lhu a3, CMD_ADDR(34, 36)
@@ -589,6 +627,9 @@ D2G_FT4Tail:
     #############################################################
     .func D2G_Cmd_PolyGT3W
 D2G_Cmd_PolyGT3W:
+#ifdef D2_ZBUFFER
+    li s1, 0
+#endif
     li v0, 0
     lhu a3, CMD_ADDR(34, 36)
     lbu t0, CMD_ADDR(12, 36)
@@ -627,6 +668,11 @@ D2G_Cmd_GroundW:
     lhu a2, CMD_ADDR(10, 60)
     sll t0, t0, 16
     or a3, a3, t0
+#ifdef D2_ZBUFFER
+    srl s1, a1, 11               # bit 15 da pagina = chao: grava sem testar (faixas e remendos sao coplanares)
+    andi s1, s1, 0x10
+    xori s1, s1, 0x30
+#endif
     jal D2G_Bind
     andi a1, a1, 31
     lw t0, CMD_ADDR(0, 60)
@@ -650,24 +696,94 @@ D2G_Cmd_GroundW:
     addiu t3, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 52 - 60    # profundidade do vertice 0
     move t6, s4
     addiu t4, s4, 0x80
+D2G_DepthLoop:
 1:  lw t8, 0(t5)
     lhu t9, 0(t3)
     sw t8, 0x14(t6)
+#ifdef D2_ZBUFFER
+    sll t7, t8, 1                # Z = 32767 - 24 * (65536 / d): 1/d e linear na tela, como o RDP interpola. 1/W vem com 8 bits a mais (W = d / 256)
+    add t7, t7, t8
+    srl t7, t7, 5
+    li t8, 0x7FFF
+    sub t7, t8, t7
+    bgez t7, 4f
+    nop
+    li t7, 0
+4:  sh t7, 0x04(t6)
+    sll t8, t9, 8
+#else
     bnez t9, 2f
     sll t8, t9, 16
     lui t8, 1                   # d = 0 -> W = 1 << 16
 2:  bgez t8, 3f
     nop
     li t8, 0x7FFFFFFF
+#endif
 3:  sw t8, 0x10(t6)
     addiu t5, t5, 4
     addiu t6, t6, 0x20
     bne t6, t4, 1b
     addiu t3, t3, 2
+#ifdef D2_ZBUFFER
+    addiu t0, s4, 0x60
+    beq t4, t0, D2G_SendTri      # GT3 com Z: um triangulo so
+    li s7, 0x0F00
+    j D2G_SendQuad
+    nop
+#else
     j D2G_SendQuad
     li s7, 0x0E00
+#endif
     .endfunc
 
+#ifdef D2_ZBUFFER
+    #############################################################
+    # D2G_Cmd_PolyGT3Z (10, 56 bytes): GT3 de carro com perspectiva e Z. w0..w8 como no PolyGT3W; w9..w11 1/W; w12, w13 profundidades (z0 z1, z2 -)
+    #############################################################
+    .func D2G_Cmd_PolyGT3Z
+D2G_Cmd_PolyGT3Z:
+    lui v0, 0x0008
+    li s1, 0x30
+    lhu a3, CMD_ADDR(34, 56)
+    lbu t0, CMD_ADDR(12, 56)
+    lbu t1, CMD_ADDR(24, 56)
+    lhu a1, CMD_ADDR(22, 56)
+    lhu a2, CMD_ADDR(10, 56)
+    sll a3, a3, 16
+    sll t0, t0, 8
+    or a3, a3, t0
+    or a3, a3, t1
+    jal D2G_Bind
+    andi a1, a1, 31
+    lw t0, CMD_ADDR(0, 56)
+    lw a1, CMD_ADDR(4, 56)
+    lw a2, CMD_ADDR(16, 56)
+    lw a3, CMD_ADDR(28, 56)
+    lw s1, CMD_ADDR(12, 56)
+    lw s2, CMD_ADDR(24, 56)
+    lhu t5, CMD_ADDR(8, 56)
+    lhu t1, CMD_ADDR(20, 56)
+    lw t4, CMD_ADDR(32, 56)
+    sll t5, t5, 16
+    or t5, t5, t1
+    sll s1, s1, 8
+    ori s1, s1, 0xFF
+    sll s2, s2, 8
+    ori s2, s2, 0xFF
+    sll t0, t0, 8
+    ori t0, t0, 0xFF
+    li t6, 0
+    jal D2G_FillQuad
+    li s4, %lo(D2G_VTX_GROUND)
+    sw s1, 0x28(s4)
+    sw s2, 0x48(s4)
+    addiu t5, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 36 - 56
+    addiu t3, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 48 - 56
+    move t6, s4
+    j D2G_DepthLoop
+    addiu t4, s4, 0x60
+    .endfunc
+#else
     #############################################################
     # D2G_Cmd_SplitW (10, 48 bytes): quad FT4 com UV retangular maior que a janela de 64 texels, dividido em grade pelo RSP.
     # w0 cor; w1 pagina | CLUT; w2 passo_s | passo_t (floor(32767 / celulas)); w3..w10 vertices (x, y, u, v) * 8 em 16 bits; w11 livre
@@ -761,6 +877,7 @@ D2G_SplitNext:
     j RSPQ_Loop
     sh t1, %lo(D2G_SPL_FT)
     .endfunc
+#endif
 
 RDPQ_Triangle_Cull:
     jr ra

@@ -305,7 +305,11 @@ extern "C" void d2_vc_car_begin(const void *vlist)
 static inline short vc_sx(unsigned int xy) { return (short)(xy & 0xffff); }
 static inline short vc_sy(unsigned int xy) { return (short)(xy >> 16); }
 #ifdef D2_CAR_PERSP
-#ifndef D2_SUBPIXEL
+#ifdef D2_SUBPIXEL
+#define CQ_XY xyq
+#elif defined(D2_ZBUFFER)
+#define CQ_XY xy          // z-buffer: o carro fica nos pixels inteiros do PS1, so ganha profundidade
+#else
 #error D2_CAR_PERSP exige D2_SUBPIXEL
 #endif
 static const VCEnt *s_cqE[3];       // vertices do ultimo triangulo de carro projetado
@@ -360,7 +364,7 @@ static inline bool cq_ok(void)
 static inline void cq_fill(D2CarGT3 *q)
 {
 	setcode(&q->prim, D2_CARQ_CODE); setlen(&q->prim, D2_GROUND_WORDS);
-	d2_st_ss(&q->prim.x0, s_cqE[0]->xyq); d2_st_ss(&q->prim.x1, s_cqE[1]->xyq); d2_st_ss(&q->prim.x2, s_cqE[2]->xyq);
+	d2_st_ss(&q->prim.x0, s_cqE[0]->CQ_XY); d2_st_ss(&q->prim.x1, s_cqE[1]->CQ_XY); d2_st_ss(&q->prim.x2, s_cqE[2]->CQ_XY);
 	q->depth[0] = s_cqE[0]->z; q->depth[1] = s_cqE[1]->z; q->depth[2] = s_cqE[2]->z; q->pad = 0;
 }
 extern "C" int d2_car_gt3q(void *prim, int sz)
@@ -412,6 +416,9 @@ static int ground_packet(POLY_FT4 *prim, _pct *pc,
 #ifdef D2_DISABLE_GROUND_PERSPECTIVE
     return sizeof(POLY_FT4);
 #else
+#ifdef D2_ZBUFFER
+    if (prim->code == 0xBE || prim->code == 0x2E) return sizeof(POLY_FT4);      // semitransparente (sombra): ordem da OT, sem Z
+#endif
     const unsigned near = d2xvp.h / 2 + 1;
     if (z0 < near || z1 < near || z2 < near || z3 < near ||
         PRIMTAB_SIZE - (pc->primptr - pc->current->primtab) <
@@ -490,6 +497,9 @@ void Tile1x1(MODEL *model)
 			*(ushort *)&prims->u3 = *(ushort *)&polys->uv2;
 
             const int bytes = ground_packetq(prims, &plotContext, A, B, C, D);
+#ifdef D2_ZBUFFER
+			if (bytes != (int)sizeof(POLY_FT4)) prims->tpage |= 0x8000;      // chao: grava Z sem testar
+#endif
 			addPrim(plotContext.ot + (Z >> 1) + ofse, prims);
 			plotContext.primptr += bytes;
 			}
@@ -653,9 +663,14 @@ static void draw_mesh(MVERTEX (*VSP)[5][5], int n, _pct *pc,
 			prim->clut = pc->clut;
 			prim->tpage = pc->tpage;
             pc->primptr = (char *)prim;
+#ifdef D2_ZBUFFER
+            const int bytes = ground_packet(prim, pc, z[mp[0]], z[mp[1]], z[mp[2]], z[mp[3]]);
+            if (bytes != (int)sizeof(POLY_FT4) && (pc->flags & D2_PLOT_GROUND)) prim->tpage |= 0x8000;
+#else
             const int bytes = pc->flags & D2_PLOT_GROUND
                 ? ground_packet(prim, pc, z[mp[0]], z[mp[1]], z[mp[2]], z[mp[3]])
                 : sizeof(POLY_FT4);
+#endif
 			addPrim(pc->ot + (zz >> 1), prim);
 			prim = (POLY_FT4 *)((char *)prim + bytes);
 		}
@@ -756,6 +771,17 @@ void drawMeshLit(MVERTEX (*VSP)[5][5], int m, int n, _pct *pc)
 #endif
 
 // ---------------------------------------------------------------- predios
+#ifdef D2_ZBUFFER
+// faixa, calcada ou remendo deitado no chao (todos os vertices rentes ao solo do modelo): coplanar com o chao, grava Z sem testar
+static inline bool z_flat(const SVECTOR *v, const PL_POLYFT4 *p)
+{
+#define D2_LOWV(i) ((unsigned)(v[i].vy + 48) <= 96u)
+	return D2_LOWV(p->v0) && D2_LOWV(p->v1) && D2_LOWV(p->v2) && D2_LOWV(p->v3);
+}
+#define D2_ZFLAT(model, polys, prim) do { if ((prim)->code == D2_GROUND_CODE && z_flat(GET_MODEL_DATA(SVECTOR, model, vertices), polys)) (prim)->tpage |= 0x8000; } while (0)
+#else
+#define D2_ZFLAT(model, polys, prim) do {} while (0)
+#endif
 #ifdef D2_DIST_BAL
 extern "C" uint32_t d2_rdp_clut_avg(int clut);
 #endif
@@ -851,6 +877,7 @@ void PlotBuildingModel(MODEL *model, int rot, _pct *pc)
 
 			#ifdef D2_WORLD_PERSP
 			const int wb_ = ground_packetq(prims, pc, A, B, C, D);
+				D2_ZFLAT(model, polys, prims);
 			#else
 			const int wb_ = sizeof(POLY_FT4);
 			#endif
@@ -949,6 +976,7 @@ void PlotBuildingModelSubdivNxN(MODEL *model, int rot, _pct *pc, int n)
 
 				#ifdef D2_WORLD_PERSP
 				const int wb_ = ground_packetq(prims, pc, A, B, C, D);
+				D2_ZFLAT(model, polys, prims);
 				#else
 				const int wb_ = sizeof(POLY_FT4);
 				#endif
@@ -1079,6 +1107,7 @@ void PlotModelSubdivNxN(MODEL *model, int rot, _pct *pc, int n)
 				*(ushort *)&prims->u3 = uv2;
 				#ifdef D2_WORLD_PERSP
 				const int wb_ = ground_packetq(prims, pc, A, B, C, D);
+				D2_ZFLAT(model, polys, prims);
 				#else
 				const int wb_ = sizeof(POLY_FT4);
 				#endif

@@ -9,9 +9,9 @@ include $(N64_INST)/include/n64.mk
 N64_CXXFLAGS ?= $(N64_CFLAGS)
 .DEFAULT_GOAL := all
 
-# D2_ZBUFFER precisa de predios/chao/carros com profundidade por vertice: liga perspectiva dos predios, sub-pixel e carros com perspectiva
+# D2_ZBUFFER precisa de predios/chao/carros com profundidade por vertice: liga a perspectiva dos predios e dos carros
 ifneq (,$(findstring D2_ZBUFFER,$(D2_EXTRA)))
-override D2_EXTRA += -DD2_WORLD_PERSP -DD2_SUBPIXEL -DD2_CAR_PERSP
+override D2_EXTRA += -DD2_WORLD_PERSP -DD2_CAR_PERSP
 endif
 
 SRC  = port/redriver2/src_rebuild
