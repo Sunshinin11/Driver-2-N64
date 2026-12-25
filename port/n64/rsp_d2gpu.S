@@ -4,19 +4,15 @@
 
     RSPQ_BeginOverlayHeader
         RSPQ_DefineCommand D2G_Cmd_SetOffset,    8   # 0
-        RSPQ_DefineCommand D2G_Cmd_SetTexOrigin, 8   # 1
+        RSPQ_DefineCommand D2G_Cmd_SetAlpha,     8   # 1
         RSPQ_DefineCommand D2G_Cmd_PolyF3,       16  # 2
         RSPQ_DefineCommand D2G_Cmd_PolyF4,       20  # 3
-        RSPQ_DefineCommand D2G_Cmd_PolyFT3,      20  # 4 (reservado: o FT3 vai pelo PolyGT3 com cor unica)
-        RSPQ_DefineCommand D2G_Cmd_PolyFT4,      28  # 5
+        RSPQ_DefineCommand D2G_Cmd_Resync,       16  # 4
+        RSPQ_DefineCommand D2G_Cmd_Bind,         16  # 5
         RSPQ_DefineCommand D2G_Cmd_DrawEnd,      4   # 6
-        RSPQ_DefineCommand D2G_Cmd_SetTilePal,   8   # 7
-        RSPQ_DefineCommand D2G_Cmd_PolyGT3,      32  # 8
-        RSPQ_DefineCommand D2G_Cmd_LoadWin,      16  # 9
-        RSPQ_DefineCommand D2G_Cmd_SetAlpha,     8   # 10
-        RSPQ_DefineCommand D2G_Cmd_GroundQuad,   52  # 11
-        RSPQ_DefineCommand D2G_Cmd_LoadTlut,     8   # 12
-        RSPQ_DefineCommand D2G_Cmd_PolyGT3P,     52  # 13
+        RSPQ_DefineCommand D2G_Cmd_PolyFT4W,     36  # 7
+        RSPQ_DefineCommand D2G_Cmd_PolyGT3W,     36  # 8
+        RSPQ_DefineCommand D2G_Cmd_GroundW,      60  # 9
     RSPQ_EndOverlayHeader
 
     RSPQ_BeginSavedState
@@ -27,6 +23,18 @@ D2G_OFX:            .short 0
 D2G_OFY:            .short 0
 D2G_TEX_OU:         .short 0
 D2G_TEX_OV:         .short 0
+                    .align 3
+# Estado de textura mantido pelo RSP (comandos *W): janela na TMEM, imagem de textura, bancos de paleta 1..8
+D2G_PAL_KEYS:       .half 0,0,0,0,0,0,0,0     # CLUT de cada banco (0 = vazio)
+D2G_PAL_BASE:       .word 0                   # tabela de paletas RGBA16 (32 bytes por CLUT), endereco fisico
+D2G_IMG_L:          .word 0                   # VRAM x < 512
+D2G_IMG_R:          .word 0                   # VRAM x >= 512
+D2G_IMG_CUR:        .word 0                   # imagem de textura ativa (0 = outra)
+D2G_W_PAGE:         .byte 0xFF                # pagina da janela (0xFF = invalida)
+D2G_W_U0:           .byte 0
+D2G_W_V0:           .byte 0
+D2G_PAL_CUR:        .byte 0                   # banco no TILE0 (0 = desconhecido)
+D2G_PAL_NEXT:       .byte 0
                     .align 3
     RSPQ_EndSavedState
 
@@ -64,18 +72,6 @@ D2G_Cmd_SetOffset:
     .endfunc
 
     #############################################################
-    # D2G_Cmd_SetTexOrigin (Command 1, size 8)
-    # a1: [31..16: ou]  [15..0: ov]
-    #############################################################
-    .func D2G_Cmd_SetTexOrigin
-D2G_Cmd_SetTexOrigin:
-    sra t0, a1, 16
-    sh t0, %lo(D2G_TEX_OU)
-    jr ra
-    sh a1, %lo(D2G_TEX_OV)
-    .endfunc
-
-    #############################################################
     # D2G_Cmd_DrawEnd (Command 6, size 4)
     # Flush pending async triangle DMA and update DP_END.
     #############################################################
@@ -87,71 +83,6 @@ D2G_Cmd_DrawEnd:
     .endfunc
 
     #############################################################
-    # D2G_Cmd_SetTilePal (Command 7, size 8)
-    # Configures palette index in TILE0 without switching overlays.
-    # a1: palette index (0..15)
-    #############################################################
-    .func D2G_Cmd_SetTilePal
-D2G_Cmd_SetTilePal:
-#ifdef D2_SYNC_SELETIVO
-    mfc0 t0, COP0_DMA_BUSY
-1:  bnez t0, 1b
-    mfc0 t0, COP0_DMA_BUSY
-
-    sb zero, %lo(D2G_OUTPUT_OFFSET)
-
-    andi t6, a0, 1               # A1: bit 0 = o TILE0 esta em uso por uma primitiva (a CPU sabe): precisa de SYNC_TILE
-    andi t9, a1, 0xF
-    sll t9, t9, 20
-    lw a0, %lo(RDPQ_CURRENT)
-    jal RSPQCmd_RdpAppendBuffer
-    nop
-
-    # comandos escritos direto na area de montagem da rdpq (um ponteiro, sem chamada por comando)
-    lw s0, %lo(RDPQ_CMD_PTR)
-    beqz t6, 2f
-    lui t0, 0x2800               # SYNC_TILE
-    sw t0, 0x00(s0)
-    sw zero, 0x04(s0)
-    addi s0, 8
-2:
-    lui t0, 0x3540               # SET_TILE TILE0 CI4, linha 32 bytes, TMEM 0, paleta = banco
-    ori t0, t0, 0x0800
-    sw t0, 0x00(s0)
-    sw t9, 0x04(s0)
-    addi s0, 8
-    sw s0, %lo(RDPQ_CMD_PTR)
-
-    j RDPQ_Finalize
-    nop
-    #else
-    mfc0 t0, COP0_DMA_BUSY
-1:  bnez t0, 1b
-    mfc0 t0, COP0_DMA_BUSY
-
-    sb zero, %lo(D2G_OUTPUT_OFFSET)
-
-    lw a0, %lo(RDPQ_CURRENT)
-    jal RSPQCmd_RdpAppendBuffer
-    nop
-
-    # SYNC_TILE + SET_TILE: o triangulo anterior ainda pode estar lendo o TILE0 no RDP (console real)
-    andi a3, a1, 0xF
-    sll a3, a3, 20
-    lui a0, 0x2800
-    li a1, 0
-    lui a2, 0x3540
-    ori a2, a2, 0x0800
-
-    jal RDPQ_Write16
-    nop
-
-    j RDPQ_Finalize
-    nop
-    #endif
-    .endfunc
-
-    #############################################################
     # D2G_Cmd_SetAlpha (Command 10, size 8)
     # a1: alfa (0..255) usado pelos proximos quads FT4
     #############################################################
@@ -159,246 +90,6 @@ D2G_Cmd_SetTilePal:
 D2G_Cmd_SetAlpha:
     jr ra
     sb a1, %lo(D2G_ALPHA)
-    .endfunc
-
-    #############################################################
-    # D2G_Cmd_LoadWin (Command 9, size 16)
-    # SYNC_TILE + SYNC_LOAD + LOAD_TILE sem trocar de overlay (a troca custava mais que a carga).
-    # a1: palavra 0 do LOAD_TILE   a2: palavra 1 do LOAD_TILE
-    #############################################################
-    .func D2G_Cmd_LoadWin
-D2G_Cmd_LoadWin:
-#ifdef D2_SYNC_SELETIVO
-    mfc0 t0, COP0_DMA_BUSY
-1:  bnez t0, 1b
-    mfc0 t0, COP0_DMA_BUSY
-
-    sb zero, %lo(D2G_OUTPUT_OFFSET)
-
-    andi t6, a0, 7               # A1: bit 0 = SYNC_TILE, bit 1 = SYNC_LOAD, bit 2 = SYNC_PIPE (so os que a CPU marcou)
-    move t8, a1
-    move t9, a2
-    move t7, a3
-    lw a0, %lo(RDPQ_CURRENT)
-    jal RSPQCmd_RdpAppendBuffer
-    nop
-
-    lw s0, %lo(RDPQ_CMD_PTR)
-    # a3 != 0: [SYNC_PIPE] + SET_TEX_IMAGE (I8, 1024 bytes por linha, ou 640/384 pelos bits 31:30 de a3; a3 = endereco fisico), so quando a imagem mudou
-    beqz t7, 3f
-    andi t0, t6, 4
-    beqz t0, 2f
-    lui t0, 0x2700               # SYNC_PIPE
-    sw t0, 0x00(s0)
-    sw zero, 0x04(s0)
-    addi s0, 8
-2:
-    lui t0, 0x3D88
-    ori t0, t0, 0x03FF
-    srl t1, t7, 30               # bits 31:30 do endereco = largura da linha da imagem: 0 = 1024 bytes, 2 = 384, 1 = 640
-    beqz t1, 7f
-    nop
-    sll t7, t7, 2
-    srl t7, t7, 2
-    andi t1, t1, 2
-    sll t1, t1, 7
-    li t2, 0x027F
-    sub t2, t2, t1               # 0x27F (640 bytes) ou 0x17F (384 bytes)
-    lui t0, 0x3D88
-    or t0, t0, t2
-7:
-    sw t0, 0x00(s0)
-    sw t7, 0x04(s0)
-    addi s0, 8
-3:
-    andi t0, t6, 1
-    beqz t0, 4f
-    lui t0, 0x2800               # SYNC_TILE: o TILE6 foi usado pela carga anterior
-    sw t0, 0x00(s0)
-    sw zero, 0x04(s0)
-    addi s0, 8
-4:
-    andi t0, t6, 2
-    beqz t0, 5f
-    lui t0, 0x2600               # SYNC_LOAD: uma primitiva pode estar lendo a TMEM
-    sw t0, 0x00(s0)
-    sw zero, 0x04(s0)
-    addi s0, 8
-5:
-    sw t8, 0x00(s0)              # LOAD_TILE TILE6
-    sw t9, 0x04(s0)
-    addi s0, 8
-    sw s0, %lo(RDPQ_CMD_PTR)
-
-    j RDPQ_Finalize
-    nop
-    #else
-    mfc0 t0, COP0_DMA_BUSY
-1:  bnez t0, 1b
-    mfc0 t0, COP0_DMA_BUSY
-
-    sb zero, %lo(D2G_OUTPUT_OFFSET)
-
-    move t8, a1
-    move t9, a2
-    move t7, a3
-    lw a0, %lo(RDPQ_CURRENT)
-    jal RSPQCmd_RdpAppendBuffer
-    nop
-
-    # a3 != 0: SYNC_PIPE + SET_TEX_IMAGE (I8, 1024 bytes por linha, ou 640/384 pelos bits 31:30 de a3; a3 = endereco fisico), so quando a imagem mudou
-    # (a CPU sabe: s_winBase). Depois SYNC_TILE + SYNC_LOAD + LOAD_TILE.
-    beqz t7, 2f
-    nop
-    lui a0, 0x2700
-    li a1, 0
-    lui a2, 0x3D88
-    ori a2, a2, 0x03FF
-    srl t1, t7, 30               # bits 31:30 do endereco = largura da linha da imagem: 0 = 1024 bytes, 2 = 384, 1 = 640
-    beqz t1, 7f
-    nop
-    sll t7, t7, 2
-    srl t7, t7, 2
-    andi t1, t1, 2
-    sll t1, t1, 7
-    li t2, 0x027F
-    sub t2, t2, t1               # 0x27F (640 bytes) ou 0x17F (384 bytes)
-    lui a2, 0x3D88
-    or a2, a2, t2
-7:
-    move a3, t7
-    jal RDPQ_Write16
-    nop
-2:
-    lui a0, 0x2800
-    li a1, 0
-    lui a2, 0x2600
-    li a3, 0
-    jal RDPQ_Write16
-    nop
-    move a0, t8
-    move a1, t9
-    jal RDPQ_Write8
-    nop
-
-    j RDPQ_Finalize
-    nop
-    #endif
-    .endfunc
-
-    #############################################################
-    # D2G_Cmd_LoadTlut (Command 12, size 8)
-    # Carga de 16 cores de paleta num banco da TMEM sem trocar para o overlay da rdpq.
-    # a0 (bits 0..3): banco   a1: endereco fisico das 16 cores (RGBA16, alinhado a 8)
-    # SYNC_PIPE + SYNC_LOAD + SET_TEX_IMAGE + SYNC_TILE + SET_TILE(7) + LOAD_TLUT(7, 0..15)
-    #############################################################
-    .func D2G_Cmd_LoadTlut
-D2G_Cmd_LoadTlut:
-#ifdef D2_SYNC_SELETIVO
-    mfc0 t0, COP0_DMA_BUSY
-1:  bnez t0, 1b
-    mfc0 t0, COP0_DMA_BUSY
-
-    sb zero, %lo(D2G_OUTPUT_OFFSET)
-
-    andi t6, a0, 0x70            # A1: bit 4 = SYNC_TILE (TILE7), bit 5 = SYNC_LOAD, bit 6 = SYNC_PIPE
-    andi t8, a0, 0xF
-    sll t8, t8, 4
-    addiu t8, t8, 0x100          # endereco da TMEM em palavras de 64 bits: 0x800/8 + banco*16
-    move t9, a1
-    lw a0, %lo(RDPQ_CURRENT)
-    jal RSPQCmd_RdpAppendBuffer
-    nop
-
-    lw s0, %lo(RDPQ_CMD_PTR)
-    andi t0, t6, 0x40
-    beqz t0, 2f
-    lui t0, 0x2700               # SYNC_PIPE (antes de SET_TEX_IMAGE, como a rdpq exige)
-    sw t0, 0x00(s0)
-    sw zero, 0x04(s0)
-    addi s0, 8
-2:
-    andi t0, t6, 0x20
-    beqz t0, 3f
-    lui t0, 0x2600               # SYNC_LOAD: a TLUT pode estar sendo lida pelo triangulo anterior
-    sw t0, 0x00(s0)
-    sw zero, 0x04(s0)
-    addi s0, 8
-3:
-    lui t0, 0x3D10               # SET_TEX_IMAGE RGBA16, largura 16
-    ori t0, t0, 0x000F
-    sw t0, 0x00(s0)
-    sw t9, 0x04(s0)
-    addi s0, 8
-    andi t0, t6, 0x10
-    beqz t0, 4f
-    lui t0, 0x2800               # SYNC_TILE: o TILE7 foi usado pela carga de paleta anterior
-    sw t0, 0x00(s0)
-    sw zero, 0x04(s0)
-    addi s0, 8
-4:
-    lui t0, 0x3580               # SET_TILE tile 7, I4, linha 33 palavras, TMEM = t8
-    ori t0, t0, 0x4200
-    or t0, t0, t8
-    sw t0, 0x00(s0)
-    lui t0, 0x0708
-    ori t0, t0, 0x0200
-    sw t0, 0x04(s0)
-    lui t0, 0x3000               # LOAD_TLUT tile 7, indices 0..15
-    sw t0, 0x08(s0)
-    lui t0, 0x0703
-    ori t0, t0, 0xC000
-    sw t0, 0x0C(s0)
-    addi s0, 16
-    sw s0, %lo(RDPQ_CMD_PTR)
-
-    j RDPQ_Finalize
-    nop
-    #else
-    mfc0 t0, COP0_DMA_BUSY
-1:  bnez t0, 1b
-    mfc0 t0, COP0_DMA_BUSY
-
-    sb zero, %lo(D2G_OUTPUT_OFFSET)
-
-    andi t8, a0, 0xF
-    sll t8, t8, 4
-    addiu t8, t8, 0x100          # endereco da TMEM em palavras de 64 bits: 0x800/8 + banco*16
-    move t9, a1
-    lw a0, %lo(RDPQ_CURRENT)
-    jal RSPQCmd_RdpAppendBuffer
-    nop
-
-    lui a0, 0x2700               # SYNC_PIPE (exigido antes de SET_TEX_IMAGE, como a rdpq faz) + SYNC_LOAD
-    li a1, 0
-    lui a2, 0x2600               # SYNC_LOAD: a TLUT pode estar sendo lida pelo triangulo anterior
-    li a3, 0
-    jal RDPQ_Write16
-    nop
-    lui a0, 0x3D10               # SET_TEX_IMAGE RGBA16, largura 16
-    ori a0, a0, 0x000F
-    move a1, t9
-    jal RDPQ_Write8
-    nop
-    lui a0, 0x2800               # SYNC_TILE: o TILE7 foi usado pela carga de paleta anterior
-    li a1, 0
-    lui a2, 0x3580               # SET_TILE tile 7, I4, linha 33 palavras, TMEM = t8
-    ori a2, a2, 0x4200
-    or a2, a2, t8
-    lui a3, 0x0708
-    ori a3, a3, 0x0200
-    jal RDPQ_Write16
-    nop
-    lui a0, 0x3000               # LOAD_TLUT tile 7, indices 0..15
-    li a1, 0
-    lui a1, 0x0703
-    ori a1, a1, 0xC000
-    jal RDPQ_Write8
-    nop
-
-    j RDPQ_Finalize
-    nop
-    #endif
     .endfunc
 
     #############################################################
@@ -431,6 +122,7 @@ D2G_PutST:
     andi t9, a0, 0xFF
     sub t9, t9, s6
     sll t9, t9, 5
+    andi t9, t9, 0xFFFF          # T pode ser negativo: sem a mascara o sinal apagava o S
     or t8, t8, t9
     jr ra
     sw t8, 0x0C(s4)
@@ -562,28 +254,338 @@ D2G_Cmd_PolyF4:
     li s7, 0x0C00
     .endfunc
 
+    .func D2G_GT3Body
+D2G_GT3Body:
+    sll t0, a0, 8
+    ori t0, t0, 0xFF
+    sll t6, t6, 8
+    ori t6, t6, 0xFF
+    sll v1, v1, 8
+    ori v1, v1, 0xFF
+    lh t1, %lo(D2G_OFX)
+    lh t2, %lo(D2G_OFY)
+    lh s5, %lo(D2G_TEX_OU)
+    lh s6, %lo(D2G_TEX_OV)
+    li s4, %lo(D2G_VTX_BUFFER)
+    sw t0, 0x08(s4)
+    sw t6, 0x28(s4)
+    sw v1, 0x48(s4)
+    jal D2G_PutXY
+    move a0, a1
+    jal D2G_PutST
+    srl a0, t5, 16
+    addiu s4, s4, 0x20
+    jal D2G_PutXY
+    move a0, a2
+    jal D2G_PutST
+    andi a0, t5, 0xFFFF
+    addiu s4, s4, 0x20
+    jal D2G_PutXY
+    move a0, a3
+    jal D2G_PutST
+    srl a0, t4, 16
+    addiu s4, s4, -0x40
+    j D2G_SendTri
+    li s7, 0x0E00
+    .endfunc
+
+
     #############################################################
-    # D2G_Cmd_PolyFT3 (Command 4): nao usado
+    # Comandos *W: o RSP decide janela de textura, imagem, banco de paleta e perspectiva. A CPU manda o pacote do poligono
+    # como ele esta na RAM (XY e UV sem conversao) mais os limites de UV.
+    #
+    # D2G_Cmd_Resync (14, 16 bytes): a0 bit 0 = esquece as paletas; a1 = tabela de paletas; a2 = VRAM esquerda; a3 = direita
+    # A CPU mexeu em TILE0/TMEM/imagem de textura desde o ultimo comando *W: a janela e os descritores sao refeitos.
     #############################################################
-    .func D2G_Cmd_PolyFT3
-D2G_Cmd_PolyFT3:
+    .func D2G_Cmd_Resync
+D2G_Cmd_Resync:
+    andi t0, a0, 1
+    sw a1, %lo(D2G_PAL_BASE)
+    sw a2, %lo(D2G_IMG_L)
+    sw a3, %lo(D2G_IMG_R)
+    sw zero, %lo(D2G_IMG_CUR)
+    li t1, 0xFF
+    sb t1, %lo(D2G_W_PAGE)
+    beqz t0, JrRa
+    sb zero, %lo(D2G_PAL_CUR)
+    sw zero, %lo(D2G_PAL_KEYS) + 0
+    sw zero, %lo(D2G_PAL_KEYS) + 4
+    sw zero, %lo(D2G_PAL_KEYS) + 8
     jr ra
+    sw zero, %lo(D2G_PAL_KEYS) + 12
+    .endfunc
+
+    #############################################################
+    # D2G_WinAxis: t8 = inicio do UV, t9 = extensao -> v1 = origem da janela de 64 texels (mesma regra de upload_win)
+    #############################################################
+    .func D2G_WinAxis
+D2G_WinAxis:
+    andi v1, t8, 0xE0            # grade de 32 texels, se o quad couber
+    add t3, t8, t9               # fim
+    addi t4, v1, 64
+    bgt t3, t4, 1f
+    addi t4, t4, -256
+    blez t4, JrRa
+    nop
+1:  srl v1, t9, 1                # centralizada e alinhada a 16
+    add v1, v1, t8
+    addi v1, v1, -32
+    bgez v1, 2f
+    addi t4, v1, -192
+    li v1, 0
+    li t4, -1
+2:  blez t4, 3f
+    nop
+    li v1, 192
+3:  andi v1, v1, 0xF0
+    bge t8, v1, 4f
+    nop
+    andi v1, t8, 0xF0
+4:  addi t4, v1, 64
+    ble t3, t4, 5f
+    addi t4, t3, -49             # (fim - 64 + 15)
+    andi v1, t4, 0x1F0
+5:  addi t4, v1, -192
+    blez t4, JrRa
+    nop
+    jr ra
+    li v1, 192
+    .endfunc
+
+    #############################################################
+    # D2G_Bind: a1 = pagina (0..31), a2 = CLUT, a3 = umin | vmin | largura | altura, v0 = bit de perspectiva do SOM (0 ou 1 << 19)
+    # Monta de uma vez os comandos que faltam (perspectiva, paleta, janela, descritor) e envia num unico DMA. Sem nada a mudar, so compara.
+    #############################################################
+    .func D2G_Bind
+D2G_Bind:
+    move s7, ra
+    li s0, %lo(RDPQ_CMD_STAGING)
+    li fp, 0                     # fp = 1 depois dos SYNCs deste lote
+
+    # --- paleta: procura o CLUT nos 8 bancos de uma vez
+    li t0, %lo(D2G_PAL_KEYS)
+    lqv $v01, 0,t0
+    mtc2 a2, $v02.e0
+    vaddc $v04, vzero, vzero     # zera VCO (o VEQ usa)
+    veq $v03, $v01, $v02.e0
+    cfc2 t1, COP2_CTRL_VCC
+    andi t1, 0xFF
+    beqz t1, D2G_PalMiss
+    li t2, 1
+2:  andi t3, t1, 1
+    bnez t3, D2G_PalOk
+    srl t1, t1, 1
+    b 2b
+    addi t2, 1
+D2G_PalMiss:
+    lbu t3, %lo(D2G_PAL_NEXT)
+    addi t2, t3, 1               # banco = 1..8
+    andi t4, t2, 7
+    sb t4, %lo(D2G_PAL_NEXT)
+    sll t4, t3, 1
+    sh a2, %lo(D2G_PAL_KEYS)(t4)
+    jal D2G_Syncs
+    sw zero, %lo(D2G_IMG_CUR)
+    lw t0, %lo(D2G_PAL_BASE)
+    addi t1, a2, -1
+    sll t1, t1, 5
+    add t0, t0, t1
+    lui t1, 0x3D10               # SET_TEX_IMAGE RGBA16, largura 16
+    ori t1, t1, 0x000F
+    sw t1, 0x00(s0)
+    sw t0, 0x04(s0)
+    lui t1, 0x3580               # SET_TILE 7, I4, TMEM 0x100 + banco * 16
+    ori t1, t1, 0x4300
+    sll t0, t2, 4
+    or t1, t1, t0
+    sw t1, 0x08(s0)
+    lui t1, 0x0708
+    ori t1, t1, 0x0200
+    sw t1, 0x0C(s0)
+    lui t1, 0x3000               # LOAD_TLUT 7, 0..15
+    sw t1, 0x10(s0)
+    lui t1, 0x0703
+    ori t1, t1, 0xC000
+    sw t1, 0x14(s0)
+    lui t1, 0x2700               # SYNC_PIPE: a imagem de textura pode mudar de novo neste lote
+    sw t1, 0x18(s0)
+    sw zero, 0x1C(s0)
+    addi s0, 0x20
+D2G_PalOk:
+    lbu t0, %lo(D2G_PAL_CUR)
+    beq t0, t2, 3f
+    nop
+    jal D2G_Syncs
+    sb t2, %lo(D2G_PAL_CUR)
+    lui t0, 0x3540               # SET_TILE TILE0 CI4, linha 32 bytes, paleta = banco
+    ori t0, t0, 0x0800
+    sw t0, 0x00(s0)
+    sll t0, t2, 20
+    sw t0, 0x04(s0)
+    addi s0, 8
+3:
+    # --- janela
+    srl t8, a3, 24               # umin
+    srl t5, a3, 16
+    andi t5, 0xFF                # vmin
+    srl t9, a3, 8
+    andi t9, 0xFF                # largura
+    andi t6, a3, 0xFF            # altura
+    lbu t0, %lo(D2G_W_PAGE)
+    lbu t1, %lo(D2G_W_U0)
+    lbu t2, %lo(D2G_W_V0)
+    bne t0, a1, D2G_WinMiss
+    sub t1, t8, t1
+    bltz t1, D2G_WinMiss
+    add t1, t9
+    addi t1, -64
+    bgtz t1, D2G_WinMiss
+    sub t2, t5, t2
+    bltz t2, D2G_WinMiss
+    add t2, t6
+    addi t2, -64
+    blez t2, D2G_BindEnd
+    nop
+D2G_WinMiss:
+    jal D2G_WinAxis
+    sb a1, %lo(D2G_W_PAGE)
+    sb v1, %lo(D2G_W_U0)
+    sh v1, %lo(D2G_TEX_OU)
+    move t8, t5
+    move t9, t6
+    jal D2G_WinAxis
+    srl s5, v1, 1                # deslocamento da janela em bytes
+    sb v1, %lo(D2G_W_V0)
+    sh v1, %lo(D2G_TEX_OV)
+    andi t0, a1, 7
+    sll t0, t0, 7
+    add s5, s5, t0               # coluna em bytes dentro da metade
+    andi t0, a1, 16
+    sll t0, t0, 4
+    add s6, v1, t0               # linha
+    andi t0, a1, 8
+    beqz t0, 4f
+    lw t1, %lo(D2G_IMG_L)
+    lw t1, %lo(D2G_IMG_R)
+    andi t0, s5, 0x200           # a imagem comeca no byte 0 ou 512 da linha (coordenada de carga < 1024)
+    add t1, t1, t0
+    sub s5, s5, t0
+4:  jal D2G_Syncs
+    lw t0, %lo(D2G_IMG_CUR)
+    beq t0, t1, 5f
+    lui t2, 0x3D88               # SET_TEX_IMAGE I8, 1024 bytes por linha
+    ori t2, t2, 0x03FF
+    sw t2, 0x00(s0)
+    sw t1, 0x04(s0)
+    addi s0, 8
+    sw t1, %lo(D2G_IMG_CUR)
+5:  sll t0, s5, 14               # LOAD_TILE TILE6: (x * 4) << 12 | y * 4
+    sll t1, s6, 2
+    or t0, t0, t1
+    lui t2, 0x3400
+    or t2, t2, t0
+    sw t2, 0x00(s0)
+    lui t2, 0x0607               # TILE6, (x + 32) * 4 - 4, (y + 64) * 4 - 4  = soma de 124 << 12 e 252
+    ori t2, t2, 0xC0FC
+    add t2, t2, t0
+    sw t2, 0x04(s0)
+    addi s0, 8
+D2G_BindEnd:
+    # --- perspectiva
+    lw t0, %lo(RDPQ_OTHER_MODES)
+    lui t1, 0x0008
+    and t2, t0, t1
+    beq t2, v0, 6f
+    xor t0, t0, t1
+    jal D2G_Syncs
+    sw t0, %lo(RDPQ_OTHER_MODES)
+    lw t1, %lo(RDPQ_OTHER_MODES) + 4
+    sw t0, 0x00(s0)
+    li t2, 0xEF
+    sb t2, 0x00(s0)
+    sw t1, 0x04(s0)
+    addi s0, 8
+6:
+    li t0, %lo(RDPQ_CMD_STAGING)
+    beq s0, t0, D2G_BindRet
+    move s3, s0
+    # triangulo anterior: espera o DMA e avisa o RDP antes de acrescentar comandos
+1:  mfc0 t0, COP0_DMA_BUSY
+    bnez t0, 1b
+    sb zero, %lo(D2G_OUTPUT_OFFSET)
+    jal RSPQCmd_RdpAppendBuffer
+    lw a0, %lo(RDPQ_CURRENT)
+    jal RDPQ_Send
+    li s4, %lo(RDPQ_CMD_STAGING)
+D2G_BindRet:
+    jr s7
+    nop
+    .endfunc
+
+    # SYNC_PIPE + SYNC_TILE + SYNC_LOAD, uma vez por lote (usa t7)
+    .func D2G_Syncs
+D2G_Syncs:
+    bnez fp, JrRa
+    lui t7, 0x2700
+    sw t7, 0x00(s0)
+    sw zero, 0x04(s0)
+    lui t7, 0x2800
+    sw t7, 0x08(s0)
+    sw zero, 0x0C(s0)
+    lui t7, 0x2600
+    sw t7, 0x10(s0)
+    sw zero, 0x14(s0)
+    li fp, 1
+    jr ra
+    addi s0, 0x18
+    .endfunc
+
+    #############################################################
+    # D2G_Cmd_Bind (5, 16 bytes): textura para triangulos montados pela CPU. a0 bit 0 = recarrega a janela (a CPU calcula o ST e
+    # precisa da origem canonica); a1 = pagina; a2 = CLUT; a3 = limites de UV
+    #############################################################
+    .func D2G_Cmd_Bind
+D2G_Cmd_Bind:
+    andi t0, a0, 1
+    beqz t0, 1f
+    li t1, 0xFF
+    sb t1, %lo(D2G_W_PAGE)
+1:  jal D2G_Bind
+    li v0, 0
+    j RSPQ_Loop
     nop
     .endfunc
 
     #############################################################
-    # D2G_Cmd_PolyFT4 (Command 5, size 28)
-    # a0: [CMD][RRGGBB]; a1..a3, word 4: XY 0..3
-    # word 5: (u0 << 24) | (v0 << 16) | (u1 << 8) | v1;  word 6: (u2 << 24) | (v2 << 16) | (u3 << 8) | v3
+    # D2G_Cmd_PolyFT4W (15, 36 bytes): w0 cor; w1 xy0; w2 uv0|clut; w3 xy1; w4 uv1|tpage; w5 xy2; w6 uv2|umin,vmin; w7 xy3; w8 uv3|larg,alt
     #############################################################
-    .func D2G_Cmd_PolyFT4
-D2G_Cmd_PolyFT4:
-    lw t6, CMD_ADDR(16, 28)
-    lw t5, CMD_ADDR(20, 28)
-    lw t4, CMD_ADDR(24, 28)
-    sll t0, a0, 8
-    lbu t1, %lo(D2G_ALPHA)      # alfa do estado: 0xFF para quads opacos
-    or t0, t0, t1
+    .func D2G_Cmd_PolyFT4W
+D2G_Cmd_PolyFT4W:
+    li v0, 0
+    lhu t0, CMD_ADDR(26, 36)
+    lhu a3, CMD_ADDR(34, 36)
+    lhu a1, CMD_ADDR(18, 36)
+    lhu a2, CMD_ADDR(10, 36)
+    sll t0, t0, 16
+    or a3, a3, t0
+    jal D2G_Bind
+    andi a1, a1, 31
+    lw t0, CMD_ADDR(0, 36)
+    lw a1, CMD_ADDR(4, 36)
+    lw a2, CMD_ADDR(12, 36)
+    lw a3, CMD_ADDR(20, 36)
+    lw t6, CMD_ADDR(28, 36)
+    lhu t5, CMD_ADDR(8, 36)
+    lhu t1, CMD_ADDR(16, 36)
+    lhu t4, CMD_ADDR(24, 36)
+    lhu t2, CMD_ADDR(32, 36)
+    sll t0, t0, 8
+    lbu s3, %lo(D2G_ALPHA)       # 0xFF para quads opacos
+    or t0, t0, s3
+    sll t5, t5, 16
+    or t5, t5, t1
+    sll t4, t4, 16
+    or t4, t4, t2
     jal D2G_FillQuad
     li s4, %lo(D2G_VTX_BUFFER)
     j D2G_SendQuad
@@ -591,22 +593,69 @@ D2G_Cmd_PolyFT4:
     .endfunc
 
     #############################################################
-    # D2G_Cmd_GroundQuad (Command 11, size 52): quad do chao com perspectiva correta
-    # a0: [CMD][RRGGBB]; a1..a3, word 4: XY 0..3; words 5/6: UV como no FT4
-    # words 7..10: 1/W (s16.16) dos vertices 0..3 (calculado na CPU, mesma divisao de antes)
-    # word 11: (d0 << 16) | d1;  word 12: (d2 << 16) | d3  (profundidade; W = d << 16, d = 0 vira 1, d >= 32768 satura)
+    # D2G_Cmd_PolyGT3W (16, 36 bytes): w0 cor0; w1 xy0; w2 uv0|clut; w3 larg|cor1; w4 xy1; w5 uv1|tpage; w6 alt|cor2; w7 xy2; w8 uv2|umin,vmin
     #############################################################
-    .func D2G_Cmd_GroundQuad
-D2G_Cmd_GroundQuad:
-    lw t6, CMD_ADDR(16, 52)
-    lw t5, CMD_ADDR(20, 52)
-    lw t4, CMD_ADDR(24, 52)
-    sll t0, a0, 8
+    .func D2G_Cmd_PolyGT3W
+D2G_Cmd_PolyGT3W:
+    li v0, 0
+    lhu a3, CMD_ADDR(34, 36)
+    lbu t0, CMD_ADDR(12, 36)
+    lbu t1, CMD_ADDR(24, 36)
+    lhu a1, CMD_ADDR(22, 36)
+    lhu a2, CMD_ADDR(10, 36)
+    sll a3, a3, 16
+    sll t0, t0, 8
+    or a3, a3, t0
+    or a3, a3, t1
+    jal D2G_Bind
+    andi a1, a1, 31
+    lw a0, CMD_ADDR(0, 36)
+    lw a1, CMD_ADDR(4, 36)
+    lw a2, CMD_ADDR(16, 36)
+    lw a3, CMD_ADDR(28, 36)
+    lw t6, CMD_ADDR(12, 36)
+    lw v1, CMD_ADDR(24, 36)
+    lhu t5, CMD_ADDR(8, 36)
+    lhu t1, CMD_ADDR(20, 36)
+    lw t4, CMD_ADDR(32, 36)
+    sll t5, t5, 16
+    j D2G_GT3Body
+    or t5, t5, t1
+    .endfunc
+
+    #############################################################
+    # D2G_Cmd_GroundW (17, 60 bytes): quad do chao com perspectiva. w0..w8 como no PolyFT4W; w9..w12 1/W (s16.16); w13, w14 profundidades
+    #############################################################
+    .func D2G_Cmd_GroundW
+D2G_Cmd_GroundW:
+    lui v0, 0x0008
+    lhu t0, CMD_ADDR(26, 60)
+    lhu a3, CMD_ADDR(34, 60)
+    lhu a1, CMD_ADDR(18, 60)
+    lhu a2, CMD_ADDR(10, 60)
+    sll t0, t0, 16
+    or a3, a3, t0
+    jal D2G_Bind
+    andi a1, a1, 31
+    lw t0, CMD_ADDR(0, 60)
+    lw a1, CMD_ADDR(4, 60)
+    lw a2, CMD_ADDR(12, 60)
+    lw a3, CMD_ADDR(20, 60)
+    lw t6, CMD_ADDR(28, 60)
+    lhu t5, CMD_ADDR(8, 60)
+    lhu t1, CMD_ADDR(16, 60)
+    lhu t4, CMD_ADDR(24, 60)
+    lhu t2, CMD_ADDR(32, 60)
+    sll t0, t0, 8
     ori t0, t0, 0xFF
+    sll t5, t5, 16
+    or t5, t5, t1
+    sll t4, t4, 16
+    or t4, t4, t2
     jal D2G_FillQuad
     li s4, %lo(D2G_VTX_GROUND)
-    addiu t5, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 28 - 52    # 1/W do vertice 0
-    addiu t3, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 44 - 52    # profundidade do vertice 0
+    addiu t5, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 36 - 60    # 1/W do vertice 0
+    addiu t3, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 52 - 60    # profundidade do vertice 0
     move t6, s4
     addiu t4, s4, 0x80
 1:  lw t8, 0(t5)
@@ -625,149 +674,6 @@ D2G_Cmd_GroundQuad:
     addiu t3, t3, 2
     j D2G_SendQuad
     li s7, 0x0E00
-    .endfunc
-
-    #############################################################
-    # D2G_Cmd_PolyGT3 (Command 8, size 32): triangulo texturizado com cor por vertice
-    # a0: [CMD][cor0]; a1..a3: XY 0..2
-    # word 4: (u0 << 24) | (v0 << 16) | (u1 << 8) | v1;  word 5: (u2 << 24) | (v2 << 16)
-    # word 6: cor1 RRGGBB, word 7: cor2 RRGGBB
-    #############################################################
-    .func D2G_Cmd_PolyGT3
-D2G_Cmd_PolyGT3:
-    lw t5, CMD_ADDR(16, 32)
-    lw t4, CMD_ADDR(20, 32)
-    lw t6, CMD_ADDR(24, 32)
-    lw v1, CMD_ADDR(28, 32)
-    sll t0, a0, 8
-    ori t0, t0, 0xFF
-    sll t6, t6, 8
-    ori t6, t6, 0xFF
-    sll v1, v1, 8
-    ori v1, v1, 0xFF
-    lh t1, %lo(D2G_OFX)
-    lh t2, %lo(D2G_OFY)
-    lh s5, %lo(D2G_TEX_OU)
-    lh s6, %lo(D2G_TEX_OV)
-    li s4, %lo(D2G_VTX_BUFFER)
-    sw t0, 0x08(s4)
-    sw t6, 0x28(s4)
-    sw v1, 0x48(s4)
-    jal D2G_PutXY
-    move a0, a1
-    jal D2G_PutST
-    srl a0, t5, 16
-    addiu s4, s4, 0x20
-    jal D2G_PutXY
-    move a0, a2
-    jal D2G_PutST
-    andi a0, t5, 0xFFFF
-    addiu s4, s4, 0x20
-    jal D2G_PutXY
-    move a0, a3
-    jal D2G_PutST
-    srl a0, t4, 16
-    addiu s4, s4, -0x40
-    j D2G_SendTri
-    li s7, 0x0E00
-    .endfunc
-
-
-    #############################################################
-    # D2G_PutXYQ: a0 = (xq << 16) | (yq & 0xFFFF), em 1/4 de pixel -> XY s13.2 com o offset (t1 = ofx * 4, t2 = ofy * 4)
-    #############################################################
-    .func D2G_PutXYQ
-D2G_PutXYQ:
-    sra t8, a0, 16
-    add t8, t8, t1
-    sll t8, t8, 16
-    sll t9, a0, 16
-    sra t9, t9, 16
-    add t9, t9, t2
-    andi t9, t9, 0xFFFF
-    or t8, t8, t9
-    jr ra
-    sw t8, 0x00(s4)
-    .endfunc
-
-    #############################################################
-    # D2G_Cmd_PolyGT3P (Command 13, size 52): triangulo texturizado gouraud COM PERSPECTIVA e vertices em 1/4 de pixel
-    # (carros, D2_CAR_PERSP). a0: [CMD][cor0]; a1..a3: XY 0..2 em 1/4 de pixel; w4: uv01; w5: u2 v2; w6: cor1; w7: cor2;
-    # w8..w10: 1/W (65536/profundidade) dos vertices; w11: (prof0 << 16) | prof1; w12: prof2 << 16
-    #############################################################
-    .func D2G_Cmd_PolyGT3P
-D2G_Cmd_PolyGT3P:
-    lw t5, CMD_ADDR(16, 52)
-    lw t4, CMD_ADDR(20, 52)
-    lw t6, CMD_ADDR(24, 52)
-    lw v1, CMD_ADDR(28, 52)
-    sll t0, a0, 8
-    ori t0, t0, 0xFF
-    sll t6, t6, 8
-    ori t6, t6, 0xFF
-    sll v1, v1, 8
-    ori v1, v1, 0xFF
-    lh t1, %lo(D2G_OFX)
-    lh t2, %lo(D2G_OFY)
-    sll t1, t1, 2
-    sll t2, t2, 2
-    lh s5, %lo(D2G_TEX_OU)
-    lh s6, %lo(D2G_TEX_OV)
-    li s4, %lo(D2G_VTX_GROUND)
-    sw t0, 0x08(s4)
-    sw t6, 0x28(s4)
-    sw v1, 0x48(s4)
-    jal D2G_PutXYQ
-    move a0, a1
-    jal D2G_PutST
-    srl a0, t5, 16
-    addiu s4, s4, 0x20
-    jal D2G_PutXYQ
-    move a0, a2
-    jal D2G_PutST
-    andi a0, t5, 0xFFFF
-    addiu s4, s4, 0x20
-    jal D2G_PutXYQ
-    move a0, a3
-    jal D2G_PutST
-    srl a0, t4, 16
-    addiu s4, s4, -0x40
-    addiu t5, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 32 - 52    # 1/W do vertice 0
-    addiu t3, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 44 - 52    # profundidade do vertice 0
-    move t6, s4
-    addiu t4, s4, 0x60
-1:  lw t8, 0(t5)
-    lhu t9, 0(t3)
-    sw t8, 0x14(t6)
-#ifdef D2_ZBUFFER
-    # Z do vertice = 32767 - 24 * (1/d em 16.16): 1/d e linear na tela (Z = 1 - near/d, near = 48), igual a d2_zfromiw da CPU
-    sll a0, t8, 4
-    sll a1, t8, 3
-    addu a0, a0, a1
-    li a1, 32767
-    subu a0, a1, a0
-    bgez a0, 4f
-    nop
-    move a0, zero
-4:  sh a0, 0x04(t6)
-#endif
-    bnez t9, 2f
-    sll t8, t9, 16
-    lui t8, 1                   # d = 0 -> W = 1 << 16
-2:  bgez t8, 3f
-    nop
-    li t8, 0x7FFFFFFF
-3:  sw t8, 0x10(t6)
-    addiu t5, t5, 4
-    addiu t6, t6, 0x20
-    bne t6, t4, 1b
-    addiu t3, t3, 2
-    j D2G_SendTri
-#ifdef D2_ZBUFFER
-    li s7, 0x0F00
-#else
-    li s7, 0x0E00
-#endif
     .endfunc
 
 RDPQ_Triangle_Cull:

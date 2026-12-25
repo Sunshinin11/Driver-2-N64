@@ -19,7 +19,10 @@ extern "C" {
 #include "d2_ground.h"
 #include "d2_ticks.h"
 #include "d2_phase.h"
-extern "C" void __rdpq_autosync_use(uint32_t res);
+// marca de uso do autosync da rdpq em linha (a funcao da libdragon so faz este OR; autosync ocupa os 17 bits de cima de rdpq_tracking)
+extern "C" { extern uint32_t rdpq_tracking; }
+static inline __attribute__((always_inline)) void d2_as_use(uint32_t res) { rdpq_tracking |= res << 15; }
+#define __rdpq_autosync_use(r) d2_as_use(r)
 extern "C" void __rdpq_autosync_change(uint32_t res);
 #if D2_LOG
 extern "C" { extern unsigned d2_vramUseW[32], d2_vramUseR[32]; void d2_vram_use(unsigned *a, int x, int y, int w, int h); }
@@ -138,21 +141,17 @@ static unsigned int s_rspF4Count = 0;
 static unsigned int s_rspFT4Count = 0;
 static unsigned int s_ft4Fallback = 0;
 
-enum {
-    D2G_CMD_SET_OFFSET     = 0,
-    D2G_CMD_SET_TEX_ORIGIN = 1,
-    D2G_CMD_POLY_F3        = 2,
-    D2G_CMD_POLY_F4        = 3,
-    D2G_CMD_POLY_FT3       = 4,
-    D2G_CMD_POLY_FT4       = 5,
-    D2G_CMD_DRAW_END       = 6,
-    D2G_CMD_SET_TILE_PAL   = 7,
-    D2G_CMD_POLY_GT3       = 8,
-    D2G_CMD_LOAD_WIN       = 9,
-    D2G_CMD_SET_ALPHA      = 10,
-    D2G_CMD_GROUND_QUAD    = 11,
-    D2G_CMD_LOAD_TLUT      = 12,
-    D2G_CMD_POLY_GT3P      = 13,
+enum {   // rsp_d2gpu.S
+    D2G_CMD_SET_OFFSET = 0,
+    D2G_CMD_SET_ALPHA  = 1,
+    D2G_CMD_POLY_F3    = 2,
+    D2G_CMD_POLY_F4    = 3,
+    D2G_CMD_RESYNC     = 4,
+    D2G_CMD_BIND       = 5,
+    D2G_CMD_DRAW_END   = 6,
+    D2G_CMD_POLY_FT4W  = 7,
+    D2G_CMD_POLY_GT3W  = 8,
+    D2G_CMD_GROUNDW    = 9,
 };
 
 #ifdef D2_ZBUFFER
@@ -557,6 +556,7 @@ static TexSlot *get_region(int px, int py, int fmt, int u0, int v0, int w, int h
     return s;
 }
 
+static TexSlot s_winTag;
 static bool s_leanTiles;              // TILE0 (CI4 64x64) e TILE6 (carga I8) configurados para a janela
 static bool s_tmemWin;                // a TMEM (metade baixa) contem a janela s_win
 static bool s_tmemDirty = true;       // TMEM ou TILE alterado: requer sincronizacao na proxima primitiva
@@ -566,8 +566,11 @@ static __attribute__((section(".bss.d2_hot"), aligned(16))) struct { int clut; u
 static unsigned int s_bankLru;
 static int s_curBank = -1;            // banco configurado no TILE0 da janela (-1 = desconhecido)
 static int s_pbClut = -1; static unsigned int s_pbVw, s_pbCver;
+static bool s_palDead = true;         // algo sobrescreveu a metade alta da TMEM: o RSP precisa esquecer os bancos 1..8
+static bool s_rspPersp;               // o ultimo comando do overlay deixou a perspectiva ligada (so o chao)
 static void banks_invalidate(void)
 {
+    s_palDead = true;
     for (int i = 0; i < 16; i++) s_bank[i].clut = -1;
     s_curBank = -1;
     s_pbClut = -1;
@@ -618,7 +621,7 @@ static void set_mode(bool textured, int fmt, BlendMode blend)
             s_winBase = -1;
             s_curBank = -1;
             s_pbClut = -1;
-            if (rgba_mode != s_curRgbaMode || newPalIA != s_palIA)
+            if (rgba_mode != s_curRgbaMode)
             {
                 banks_invalidate();
             }
@@ -732,10 +735,6 @@ extern "C" void d2_rdp_invalidate_backend_cache(void)
 }
 
 
-static __attribute__((noinline)) void upload_pal_bank_slow(int pkey, int clut);
-static void pal_select_bank(int b);
-// mapa direto CLUT -> banco da TMEM (validado pela versao da celula da VRAM e pelo dono atual do banco): as quads alternam entre
-// poucas paletas, e sem o mapa cada troca passava pelo caminho lento (cache de paletas + varredura dos 15 bancos)
 // Console real (o Ares nao reproduz): em menus, logos e telas de carregamento um bloco da imagem saia com o conteudo de
 // outro bloco (o "D" do titulo no topo, um retangulo preto no texto legal). Fora do jogo (d2_fe_safe, ligado pelo motor)
 // a CPU espera o RDP terminar o que ja foi enviado antes de qualquer carga de textura/paleta ou troca de descritor:
@@ -746,140 +745,83 @@ static inline void d2_fe_serial(void) { if (__builtin_expect(d2_fe_safe, 0)) rdp
 #else
 static inline void d2_fe_serial(void) {}
 #endif
-static struct { int pkey; unsigned int vw, cver; int bank; } s_pbMap[256];
-static inline void upload_pal_bank(int clut)
+
+// ---------------------------------------------------------------- paletas nativas para o RSP
+// Tabela com as paletas ja no formato do RDP: 32 bytes por CLUT, primeiro RGBA16 (1..1024), depois IA16 (chave + 1024, quads SUBTRACT).
+// So as celulas da VRAM que mudaram sao reconvertidas. O RSP acha o endereco sozinho pela chave.
+static unsigned short s_palTab[2 * D2_CLUT_MAX][16] __attribute__((aligned(16)));
+static unsigned int s_palTabVer[D2_CLUT_MAX];
+static unsigned int s_palTabVw = 0xFFFFFFFFu; static int s_palTabN;
+static inline unsigned short d2_pal_ia(unsigned short v)
 {
-    const int pkey = clut | (s_palIA ? 0x10000 : 0);
-    const unsigned int cver = D2_PAL_CVER(clut);
-    if (__builtin_expect(pkey == s_pbClut && s_pbCver == cver && s_curBank > 0 && s_bank[s_curBank].clut == pkey, 1)) { s_bank[s_curBank].lru = ++s_bankLru; return; }
-    d2_fe_serial();
-    const int mi = (pkey ^ (pkey >> 4)) & 255;
-    const int mb = s_pbMap[mi].bank;
-    if (s_pbMap[mi].pkey == pkey && s_pbMap[mi].cver == cver && mb > 0 && s_bank[mb].clut == pkey)
-    {
-        s_pbClut = pkey; s_pbCver = cver;
-        s_bank[mb].lru = ++s_bankLru; s_cBankHitX++;
-        if (mb != s_curBank) pal_select_bank(mb);
-        return;
-    }
-    upload_pal_bank_slow(pkey, clut);
+    if (v == 0) return 0;
+    const unsigned r = v & 31, g = (v >> 5) & 31, b = (v >> 10) & 31;
+    unsigned m = r > g ? r : g; if (b > m) m = b;
+    return (unsigned short)((m << 3) | (m >> 2));
 }
-static void upload_pal_bank_slow(int pkey, int clut)
+static __attribute__((noinline)) void pal_tab_refresh(void)
 {
-    const unsigned int cver = D2_PAL_CVER(clut);
-    s_pbClut = pkey; s_pbCver = cver; s_pbVw = s_vramWrites;
-    PalEnt *e = &s_palCache[(pkey ^ (pkey >> 8)) & (PAL_CACHE - 1)];
-    int cx, cy; d2_clut_xy((unsigned)clut & 0xFFFF, &cx, &cy);
-    bool ok = e->valid && e->clut == pkey;
-    if (ok && e->cver != cver)
+    const int n = d2_clut_n;
+    bool waited = false;
+    for (int i = 0; i < n; i++)
     {
-        ok = false;
-    }
-    if (!ok)
-    {
-        // O RDP so le a paleta da RAM quando executa o LOAD_TLUT, que pode ainda estar na fila. Se a copia atual desta
-        // entrada foi usada nos dois ultimos quadros, a versao nova vai para uma copia num anel (em vez de esperar o RDP
-        // ficar ocioso, ~0,8 ms cada vez); so espera se o anel der a volta dentro de dois quadros.
-        const int ei = (int)(e - s_palCache);
-        unsigned short *dst = e->pal;
-        if (e->valid && e->use > s_doneCounter)
+        const unsigned c = d2_clut_cell[i];
+        const unsigned int ver = s_cellVer[(c >> 11) * 16 + ((c & 63) >> 2)];
+        if (i < s_palTabN && s_palTabVer[i] == ver) continue;
+        s_palTabVer[i] = ver;
+        unsigned short t[16]; const unsigned short *src = d2_clut_pool[i]; unsigned short *dst = s_palTab[i];
+        unsigned diff = 0;
+        for (int k = 0; k < 16; k++) { t[k] = d2_ps1_to_rdp(src[k]); diff |= t[k] ^ dst[k]; }
+        if (i < s_palTabN)
         {
-            const int r = s_pal16RingPos; s_pal16RingPos = (r + 1) & (PAL16_RING - 1);
-            if (s_pal16RingUse[r] > s_doneCounter) rdp_wait_idle_s(3);
-            dst = s_pal16Ring[r]; s_palRingOf[ei] = (short)(r + 1);
+            if (!diff) continue;
+            // a copia antiga pode estar na fila do RDP: espera uma vez e faz o RSP esquecer os bancos
+            if (!waited) { waited = true; rdp_wait_idle_s(3); }
+            s_palDead = true;
         }
-        else s_palRingOf[ei] = 0;
-        for (int i = 0; i < 16; i++) dst[i] = pal_word(cx + i, cy);
-        data_cache_hit_writeback(dst, 32);
-        e->clut = pkey; e->sig = cell_signature(cx, cy, 16, 1); e->cver = cver; e->vw = s_vramWrites; e->valid = 1; e->gen = ++s_genCounter;
+        unsigned short *ia = s_palTab[i + D2_CLUT_MAX];
+        for (int k = 0; k < 16; k++) { dst[k] = t[k]; ia[k] = d2_pal_ia(src[k]); }
+        data_cache_hit_writeback(dst, 32); data_cache_hit_writeback(ia, 32);
     }
-    int b = 0;
-    if (e->bank > 0 && e->bank < 16 && s_bank[e->bank].clut == pkey && s_bank[e->bank].gen == e->gen)
-    {
-        b = e->bank;
-    }
-    else
-    {
-        for (int i = 1; i < 16; i++) {
-            if (s_bank[i].clut == pkey && s_bank[i].gen == e->gen) {
-                b = i;
-                break;
-            }
-        }
-    }
-    if (b) s_cBankHitX++;
-    else
-    {
-        b = 1;
-        for (int i = 2; i < 16; i++) if (s_bank[i].lru < s_bank[b].lru) b = i;
-        if (s_d2gpuOvl)
-        {   // carga da paleta pelo proprio overlay (SYNC_LOAD/SYNC_TILE inclusos): evita ida e volta ao overlay da rdpq
-            __rdpq_autosync_use(AUTOSYNC_TMEM(0) | AUTOSYNC_TILE(7));
-            track_ovl_switch(s_d2gpuOvl);
-#ifndef D2_SYNC_SELETIVO
-            const uint32_t sy = 0x70u;
-#else
-            const uint32_t sy = ((s_busyTile & 0x80) ? 0x10u : 0u) | (s_busyTmem ? 0x20u : 0u) | (s_busyPipe ? 0x40u : 0u);
-#endif
-#if D2_LOG
-            s_syEmit += ((sy >> 4) & 1) + ((sy >> 5) & 1) + ((sy >> 6) & 1); s_sySkip += 3 - (((sy >> 4) & 1) + ((sy >> 5) & 1) + ((sy >> 6) & 1));
-#endif
-            if (sy & 0x40) s_busyPipe = 0;
-            if (sy & 0x20) s_busyTmem = 0;
-            if (sy & 0x10) s_busyTile = 0;
-            s_busyTile |= 0x80;   // LOAD_TLUT usa o TILE7
-            rspq_write(s_d2gpuOvl, D2G_CMD_LOAD_TLUT, (uint32_t)b | sy, PhysicalAddr(pal_data(e)));
-        }
-        else { track_ovl_switch(0); rdpq_tex_upload_tlut((uint16_t *)pal_data(e), b * 16, 16); }
-        s_cTlut++; s_winBase = -1;
-        e->use = ++s_useCounter;
-        { const int r = s_palRingOf[e - s_palCache]; if (r) s_pal16RingUse[r - 1] = e->use; }
-        s_bank[b].clut = pkey; s_bank[b].gen = e->gen;
-        s_tmemDirty = true;
-        s_lastUp.clut = -1;
-    }
-    e->bank = b;
-    s_bank[b].lru = ++s_bankLru;
-    { const int mi = (pkey ^ (pkey >> 4)) & 255; s_pbMap[mi].pkey = pkey; s_pbMap[mi].vw = s_vramWrites; s_pbMap[mi].cver = cver; s_pbMap[mi].bank = b; }
-    if (b != s_curBank) pal_select_bank(b);
+    s_palTabN = n; s_palTabVw = s_vramWrites;
 }
-static void pal_select_bank(int b)
+static inline unsigned d2_pal_key(int clut) { unsigned h = (unsigned)clut & 0xFFFF; if (h - 1u >= (unsigned)d2_clut_n) h = 1; return s_palIA ? h + D2_CLUT_MAX : h; }
+// deixa TILE0/TILE6 e o estado do RSP prontos para os comandos que decidem a textura sozinhos
+static __attribute__((noinline)) void d2w_ready_slow(void)
 {
-    if (s_d2gpuOvl)
-    {
-        // o SET_TILE cru do overlay passa por fora do autosync da rdpq: sem isto, o triangulo anterior ainda em
-        // andamento no RDP (console real) termina de ser desenhado com o banco de paleta novo
-        // (o SYNC_TILE vai no proprio comando do overlay: sem troca para o overlay da rdpq)
-        __rdpq_autosync_use(AUTOSYNC_TILE(0));
-        track_ovl_switch(s_d2gpuOvl);
-#ifndef D2_SYNC_SELETIVO
-        const uint32_t sy = 1u;
-#else
-        const uint32_t sy = (s_busyTile & 1) ? 1u : 0u;
-#endif
-#if D2_LOG
-        s_syEmit += sy; s_sySkip += 1 - sy;
-#endif
-        if (sy) s_busyTile = 0;
-        rspq_write(s_d2gpuOvl, D2G_CMD_SET_TILE_PAL, sy, (uint32_t)b);
-        s_curBank = b;
-        s_tmemDirty = true;
-    }
-    else
+    if (s_palTabVw != s_vramWrites || s_palTabN != d2_clut_n) pal_tab_refresh();
+    if (!s_leanTiles)
     {
         track_ovl_switch(0);
-        rdpq_tileparms_t tp = {}; tp.palette = b;
-        rdpq_set_tile(TILE0, FMT_CI4, 0, 32, &tp);
-        s_curBank = b;
-        s_tmemDirty = true;
+        rdpq_set_tile(TILE6, FMT_I8, 0, 32, NULL);
+        rdpq_set_tile(TILE0, FMT_CI4, 0, 32, NULL);
+        rdpq_set_tile_size(TILE0, 0, 0, 64, 64);
+        s_leanTiles = true;
     }
+    track_ovl_switch(s_d2gpuOvl);
+    rspq_write(s_d2gpuOvl, D2G_CMD_RESYNC, s_palDead ? 1 : 0, PhysicalAddr(s_palTab), PhysicalAddr(d2_vramLc), PhysicalAddr(d2_vramR));
+    s_palDead = false; s_tmemWin = false; s_pbClut = -1;
+}
+static inline void d2w_ready(void)
+{
+    if (__builtin_expect(!s_leanTiles | s_palDead | (s_palTabVw != s_vramWrites) | (s_palTabN != d2_clut_n), 0)) d2w_ready_slow();
+}
+#ifdef D2_VRAM_LEAN
+#error "D2_VRAM_LEAN ainda nao tem suporte nos comandos *W do RSP"
+#endif
+// depois de um comando *W a CPU nao sabe mais qual janela/paleta esta na TMEM
+static inline void d2w_done(bool persp)
+{
+    s_tmemWin = false; s_pbClut = -1; s_winBase = -1; s_perspOn = false; s_rspPersp = persp;
+    s_lastUp.slot = &s_winTag; s_lastUp.clut = -1;
+    __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TILE(6) | AUTOSYNC_TILE(7) | AUTOSYNC_TMEM(0));
+    s_tmemDirty = false;
 }
 
 // ---------------------------------------------------------------- D2_TEXWIN: janela fixa de 64x64 texels (CI4, 2 KB) na TMEM
 // Em vez de carregar o retangulo exato de cada triangulo, carrega uma janela de 64x64 da VRAM sombra e mantem enquanto os
 // triangulos seguintes couberem nela (mesma pagina, VRAM nao alterada). A carga e um unico LOAD_TILE (tiles fixos).
 static __attribute__((section(".bss.d2_hot"), aligned(16))) struct { int px, py, wu0, wv0; unsigned int sig, vw; } s_win;
-static TexSlot s_winTag;
 #ifndef D2_WINALIGN
 #define D2_WINALIGN 16
 #endif
@@ -959,16 +901,20 @@ static bool upload_win(int px, int py, int clut, int u0, int v0, int w, int h)
     { d2_vram_use(d2_vramUseR, px + (u0 >> 2), py + v0, (w + 3) >> 2, h); }
 #endif
     s_cCalls++;
-    bool hit = s_tmemWin && s_win.px == px && s_win.py == py && u0 >= s_win.wu0 && u0 + w <= s_win.wu0 + 64 && v0 >= s_win.wv0 && v0 + h <= s_win.wv0 + 64;
-    if (hit && s_win.vw != s_vramWrites)
+    const int key = (int)d2_pal_key(clut);
+    const bool hit = s_tmemWin && s_leanTiles && s_win.vw == s_vramWrites && s_win.px == px && s_win.py == py && u0 >= s_win.wu0 && u0 + w <= s_win.wu0 + 64 && v0 >= s_win.wv0 && v0 + h <= s_win.wv0 + 64;
+    if (hit && s_pbClut == key && !s_palDead) { s_cWinHit++; s_upOu = s_win.wu0; s_upOv = s_win.wv0; s_lastUp.slot = &s_winTag; return true; }
+    d2_fe_serial();
+    d2w_ready();
+    const uint32_t a1 = (uint32_t)((px >> 6) | (py >> 4)), a3 = ((uint32_t)u0 << 24) | ((uint32_t)v0 << 16) | ((uint32_t)w << 8) | (uint32_t)h;
+    track_ovl_switch(s_d2gpuOvl);
+    __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TILE(6) | AUTOSYNC_TILE(7) | AUTOSYNC_TMEM(0));
+    s_pbClut = key; s_winBase = -1; s_perspOn = false; s_rspPersp = false; s_lastUp.clut = -1;
+    if (hit && s_tmemWin)
     {
-        // a VRAM mudou em algum lugar: so recarrega se as celulas cobertas pela janela mudaram de fato
-        const unsigned int sg = cell_signature(px + (s_win.wu0 >> 2), py + s_win.wv0, 16, 64);
-        if (sg != s_win.sig) hit = false; else s_win.vw = s_vramWrites;
+        rspq_write(s_d2gpuOvl, D2G_CMD_BIND, 0, a1, (uint32_t)key, a3);
+        s_upOu = s_win.wu0; s_upOv = s_win.wv0; s_lastUp.slot = &s_winTag; return true;
     }
-    upload_pal_bank(clut);
-    if (!hit) { if (!s_tmemWin || s_win.px != px || s_win.py != py) s_dbgMissPage++; else s_dbgMissRange++; if (w > 32) s_dbgBigW++; if (h > 32) s_dbgBigH++; }
-    if (hit) { s_cWinHit++; s_upOu = s_win.wu0; s_upOv = s_win.wv0; s_lastUp.slot = &s_winTag; return true; }
 
     // Origem em grade de 32 texels quando o quad cabe (poucas posicoes possiveis => mais reaproveitamento entre quads vizinhos);
     // senao, centralizada e alinhada a 16 para cobrir o maximo de quads vizinhos do mesmo modelo
@@ -994,64 +940,9 @@ static bool upload_win(int px, int py, int clut, int u0, int v0, int w, int h)
     if (wv0 + 64 > 256) wv0 = 192;
     if (wv0 < 0) wv0 = 0;
     if (gv >= 0) wv0 = gv;
-    s_win.px = px; s_win.py = py; s_win.wu0 = wu0; s_win.wv0 = wv0; s_win.vw = s_vramWrites; s_win.sig = cell_signature(px + (wu0 >> 2), py + wv0, 16, 64);
-    s_shLastUse = ++s_useCounter;
-    if (!s_leanTiles)
-    {
-        track_ovl_switch(0);
-        s_winBase = -1;
-        rdpq_set_tile(TILE6, FMT_I8, 0, 32, NULL);
-        rdpq_set_tile(TILE0, FMT_CI4, 0, 32, NULL);
-        rdpq_set_tile_size(TILE0, 0, 0, 64, 64);
-        s_leanTiles = true;
-        s_curBank = 0;
-        upload_pal_bank(clut);       // TILE0 foi refeito com o banco 0: reaplica o banco da paleta atual
-        s_tmemDirty = true;
-    }
-    // coordenadas de carga em bytes da sombra (2 texels CI4 por byte): coluna = ((px-512)*4 + wu0)/2
-    // o RDP limita coordenadas de carga a < 1024: a imagem comeca no byte 0 ou 512 da linha (troca so quando muda)
-    // imagem de textura: metade direita (largura 1024), 320 <= x < 512 (384) ou x < 320 (640, so existe se o jogo gravou algo la)
-    const unsigned short *vimg; int vcb, vwb; uint32_t vtag, vkb;
-    if (px >= 512) { vimg = d2_vramR; vcb = 512; vwb = 1024; vtag = 0; vkb = 0; }
-    else if (px >= D2_LC_X0) { vimg = d2_vramLc; vcb = D2_LC_X0; vwb = D2_LC_W * 2; vtag = D2_LC_W == 512 ? 0u : 0x80000000u; vkb = 1024; }
-    else { vimg = d2_fb_get(); vcb = 0; vwb = D2_LC_X0 * 2; vtag = 0x40000000u; vkb = 2048; }
-    int bx = ((px - vcb) * 4 + wu0) >> 1; const int by = py + wv0;
-    const int base = (bx >= 512 && px >= 512) ? 512 : 0;
-    const int bkey = base + vkb;
-    const uint32_t imgPlain = PhysicalAddr((const char *)vimg + base);
-    const uint32_t imgAddr = imgPlain | vtag;
-    const uint32_t imgArg = bkey != s_winBase ? imgAddr : 0;   // 0 = imagem de textura ja e esta (o overlay nao reenvia)
-    if (!s_d2gpuOvl && bkey != s_winBase) { track_ovl_switch(0); rdpq_set_texture_image_raw(0, imgPlain, FMT_I8, vwb, 512); }
-    s_winBase = bkey;
-    bx -= base;
-    if (s_d2gpuOvl)
-    {
-        // LOAD_TILE do RDP escrito pelo proprio overlay (sem trocar de overlay do RSP); o autosync da rdpq precisa saber
-        // que o TILE6 e a TMEM mudam aqui (SYNC_TILE/SYNC_LOAD so quando ha uso pendente) e que o TILE6 fica em uso
-        // (SYNC_TILE e SYNC_LOAD vao no proprio comando do overlay; a rdpq so precisa saber que o TILE6 fica em uso)
-        __rdpq_autosync_use(AUTOSYNC_TILE(6));
-        track_ovl_switch(s_d2gpuOvl);
-#ifndef D2_SYNC_SELETIVO
-        uint32_t sy = 3u | (imgArg ? 4u : 0u);
-#else
-        uint32_t sy = ((s_busyTile & 0x40) ? 1u : 0u) | (s_busyTmem ? 2u : 0u) | ((imgArg && s_busyPipe) ? 4u : 0u);
-#endif
-#if D2_LOG
-        { const unsigned e = (sy & 1) + ((sy >> 1) & 1) + ((sy >> 2) & 1); s_syEmit += e; s_sySkip += (imgArg ? 3u : 2u) - e; }
-#endif
-        if (sy & 1) s_busyTile = 0;
-        if (sy & 2) s_busyTmem = 0;
-        if (sy & 4) s_busyPipe = 0;
-        s_busyTile |= 0x40;   // LOAD_TILE usa o TILE6
-        rspq_write(s_d2gpuOvl, D2G_CMD_LOAD_WIN, sy,
-            (0x34u << 24) | (((uint32_t)(bx * 4) & 0xFFF) << 12) | ((uint32_t)(by * 4) & 0xFFF),
-            (6u << 24) | (((uint32_t)((bx + 32) * 4 - 4) & 0xFFF) << 12) | ((uint32_t)((by + 64) * 4 - 4) & 0xFFF), imgArg);
-    }
-    else
-    {
-        track_ovl_switch(0);
-        rdpq_load_tile(TILE6, bx, by, bx + 32, by + 64);
-    }
+    // (mesma regra de D2G_WinAxis em rsp_d2gpu.S; o bit 0 obriga a carga, para a origem ser exatamente esta)
+    s_win.px = px; s_win.py = py; s_win.wu0 = wu0; s_win.wv0 = wv0; s_win.vw = s_vramWrites;
+    rspq_write(s_d2gpuOvl, D2G_CMD_BIND, 1, a1, (uint32_t)key, a3);
     s_cLdWin++;
     s_tmemWin = true;
     s_tmemDirty = true;
@@ -1061,6 +952,7 @@ static bool upload_win(int px, int py, int clut, int u0, int v0, int w, int h)
 
 static __attribute__((noinline, cold)) bool upload_region_slow(int page, int clut, int u0, int v0, int w, int h, int step, int px, int py)
 {
+    if (s_rspPersp) { rdpq_mode_persp(false); s_rspPersp = false; s_batchKey = -1; }
     s_upOu = u0; s_upOv = v0;
     int sw, sh, wpad;
     bool useShadow = false;
@@ -1215,7 +1107,7 @@ static bool upload_pal(int clut)
     unsigned short *pal = s_palRing[s_palIdx];
     for (int i = 0; i < n; i++) pal[i] = pal_word(cx + i, cy);
     data_cache_hit_writeback(pal, n * 2);
-    rdpq_tex_upload_tlut(pal, 0, n); s_cTlut++; s_winBase = -1; if (n > 16) banks_invalidate(); else s_bank[0].clut = -1;
+    rdpq_tex_upload_tlut(pal, 0, n); s_cTlut++; s_winBase = -1; s_leanTiles = false; if (n > 16) banks_invalidate(); else s_bank[0].clut = -1;
     if (n > 16) banks_invalidate();
     s_palUse[s_palIdx] = ++s_useCounter;
     s_lastUp.clut = pkey; s_lastUp.fmt = s_texFormat; s_lastUp.palVer = s_vramWrites; s_lastUp.palEnt = 0;
@@ -1514,7 +1406,7 @@ void PsyX_EndScene(void)
         track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_DRAW_END);
     }
-#if D2_LOG || D2_DPC_HUD   // ROM de jogar: sem contador de FPS
+#if D2_LOG || D2_DPC_HUD || defined(D2_FPS)   // ROM de jogar: sem contador de FPS, a menos que se peca (-DD2_FPS)
     {   // contador de FPS (media de 8 quadros) em sete segmentos com retangulos de preenchimento (texto da rdpq custava ~6% do quadro)
         static unsigned t0f, nf, fps10; static bool fpsOn = true, comboPrev;
         {   // L + R + Start liga/desliga o contador (ligado por padrao; desligado nao custa nada)
@@ -2307,34 +2199,19 @@ static bool rsp_ft4(const short *xs, const short *ys, const unsigned char *us, c
     if (sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095 || sx1 - sx0 > 16000 || sy1 - sy0 > 16000) { s_ft4RejClip++; return false; }
     const int uw = (umax > umin) ? (umax - umin) : 1, vh = (vmax > vmin) ? (vmax - vmin) : 1;
     if (uw > 64 || vh > 64) { if (rsp_ft4_split(xs, ys, us, vs, tpage, clut, col, ofx, ofy, alpha)) return true; s_ft4RejDim++; return false; }
-    if (!upload_win((tpage & 15) * 64, ((tpage >> 4) & 1) * 256, clut, umin, vmin, uw, vh)) { s_ft4RejUp++; return false; }
+    d2w_ready();
+    track_ovl_switch(s_d2gpuOvl);
     if (s_rspOfx != ofx || s_rspOfy != ofy)
     {
         s_rspOfx = ofx; s_rspOfy = ofy;
-        track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_SET_OFFSET, 0, ((uint32_t)(int16_t)ofx << 16) | ((uint32_t)(int16_t)ofy & 0xFFFF));
     }
-    if (s_rspTexOu != s_upOu || s_rspTexOv != s_upOv)
-    {
-        s_rspTexOu = s_upOu; s_rspTexOv = s_upOv;
-        track_ovl_switch(s_d2gpuOvl);
-        rspq_write(s_d2gpuOvl, D2G_CMD_SET_TEX_ORIGIN, 0, ((uint32_t)(uint16_t)s_upOu << 16) | ((uint32_t)(uint16_t)s_upOv & 0xFFFF));
-    }
-    // marca o uso em toda primitiva do overlay (barato: OR num campo da rdpq), para o autosync acertar as proximas trocas
-    __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
-    s_tmemDirty = false;
-    const uint32_t xy0 = ((uint32_t)(uint16_t)xs[0] << 16) | (uint16_t)ys[0], xy1 = ((uint32_t)(uint16_t)xs[1] << 16) | (uint16_t)ys[1];
-    const uint32_t xy2 = ((uint32_t)(uint16_t)xs[2] << 16) | (uint16_t)ys[2], xy3 = ((uint32_t)(uint16_t)xs[3] << 16) | (uint16_t)ys[3];
-    const uint32_t uv01 = ((uint32_t)us[0] << 24) | ((uint32_t)vs[0] << 16) | ((uint32_t)us[1] << 8) | vs[1];
-    const uint32_t uv23 = ((uint32_t)us[2] << 24) | ((uint32_t)vs[2] << 16) | ((uint32_t)us[3] << 8) | vs[3];
-    if (alpha != s_rspAlpha)
-    {
-        s_rspAlpha = alpha;
-        track_ovl_switch(s_d2gpuOvl);
-        rspq_write(s_d2gpuOvl, D2G_CMD_SET_ALPHA, 0, (uint32_t)alpha);
-    }
-    track_ovl_switch(s_d2gpuOvl);
-    rspq_write(s_d2gpuOvl, D2G_CMD_POLY_FT4, col, xy0, xy1, xy2, xy3, uv01, uv23);
+    if (alpha != s_rspAlpha) { s_rspAlpha = alpha; rspq_write(s_d2gpuOvl, D2G_CMD_SET_ALPHA, 0, (uint32_t)alpha); }
+#define D2_XYW(i) (((uint32_t)(uint16_t)xs[i] << 16) | (uint16_t)ys[i])
+#define D2_UVW(i, lo) (((uint32_t)us[i] << 24) | ((uint32_t)vs[i] << 16) | (uint32_t)(lo))
+    rspq_write(s_d2gpuOvl, D2G_CMD_POLY_FT4W, col, D2_XYW(0), D2_UVW(0, d2_pal_key(clut)), D2_XYW(1), D2_UVW(1, tpage & 0xFFFF),
+               D2_XYW(2), D2_UVW(2, (umin << 8) | vmin), D2_XYW(3), D2_UVW(3, (uw << 8) | vh));
+    d2w_done(false);
     d2_drawn();
     s_rspFT4Count++;
     s_triCount += 2;
@@ -2358,28 +2235,17 @@ static bool rsp_gt3(const short *xs, const short *ys, const unsigned char *us, c
     if (sx1 < s_ctxCx0 || sx0 >= s_ctxCx1 || sy1 < s_ctxCy0 || sy0 >= s_ctxCy1) return true;
     if (sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095 || sx1 - sx0 > 16000 || sy1 - sy0 > 16000) return false;
     const int uw = (umax > umin) ? (umax - umin) : 1, vh = (vmax > vmin) ? (vmax - vmin) : 1;
-    if (uw > 64 || vh > 64 || !upload_win((tpage & 15) * 64, ((tpage >> 4) & 1) * 256, clut, umin, vmin, uw, vh)) return false;
+    if (uw > 64 || vh > 64) return false;
+    d2w_ready();
+    track_ovl_switch(s_d2gpuOvl);
     if (s_rspOfx != ofx || s_rspOfy != ofy)
     {
         s_rspOfx = ofx; s_rspOfy = ofy;
-        track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_SET_OFFSET, 0, ((uint32_t)(int16_t)ofx << 16) | ((uint32_t)(int16_t)ofy & 0xFFFF));
     }
-    if (s_rspTexOu != s_upOu || s_rspTexOv != s_upOv)
-    {
-        s_rspTexOu = s_upOu; s_rspTexOv = s_upOv;
-        track_ovl_switch(s_d2gpuOvl);
-        rspq_write(s_d2gpuOvl, D2G_CMD_SET_TEX_ORIGIN, 0, ((uint32_t)(uint16_t)s_upOu << 16) | ((uint32_t)(uint16_t)s_upOv & 0xFFFF));
-    }
-    // marca o uso em toda primitiva do overlay (barato: OR num campo da rdpq), para o autosync acertar as proximas trocas
-    __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
-    s_tmemDirty = false;
-    const uint32_t xy0 = ((uint32_t)(uint16_t)xs[0] << 16) | (uint16_t)ys[0], xy1 = ((uint32_t)(uint16_t)xs[1] << 16) | (uint16_t)ys[1];
-    const uint32_t xy2 = ((uint32_t)(uint16_t)xs[2] << 16) | (uint16_t)ys[2];
-    const uint32_t uv01 = ((uint32_t)us[0] << 24) | ((uint32_t)vs[0] << 16) | ((uint32_t)us[1] << 8) | vs[1];
-    const uint32_t uv2 = ((uint32_t)us[2] << 24) | ((uint32_t)vs[2] << 16);
-    track_ovl_switch(s_d2gpuOvl);
-    rspq_write(s_d2gpuOvl, D2G_CMD_POLY_GT3, col[0], xy0, xy1, xy2, uv01, uv2, col[1], col[2]);
+    rspq_write(s_d2gpuOvl, D2G_CMD_POLY_GT3W, col[0], D2_XYW(0), D2_UVW(0, d2_pal_key(clut)), ((uint32_t)uw << 24) | col[1], D2_XYW(1), D2_UVW(1, tpage & 0xFFFF),
+               ((uint32_t)vh << 24) | col[2], D2_XYW(2), D2_UVW(2, (umin << 8) | vmin));
+    d2w_done(false);
     d2_drawn();
     s_rspFT4Count++;
     s_triCount++;
@@ -2387,57 +2253,7 @@ static bool rsp_gt3(const short *xs, const short *ys, const unsigned char *us, c
     return true;
 }
 // triangulo gouraud de carro com perspectiva e vertices em 1/4 de pixel (D2_CAR_PERSP), montado pelo RSP (D2G_Cmd_PolyGT3P)
-static bool rsp_gt3p(const D2CarGT3 *q, int ofx, int ofy)
-{
-    const POLY_GT3 *p = &q->prim;
-    if (!s_d2gpuOvl || s_texFormat != TF_4_BIT || s_ctxSx16 != 65536 || s_ctxSy16 != 65536) return false;
-    const short xs[3] = { p->x0, p->x1, p->x2 }, ys[3] = { p->y0, p->y1, p->y2 };
-    const unsigned char us[3] = { p->u0, p->u1, p->u2 }, vs[3] = { p->v0, p->v1, p->v2 };
-    short minx = xs[0], maxx = xs[0], miny = ys[0], maxy = ys[0];
-    int umin = us[0], umax = us[0], vmin = vs[0], vmax = vs[0];
-    for (int i = 1; i < 3; i++)
-    {
-        if (xs[i] < minx) minx = xs[i]; if (xs[i] > maxx) maxx = xs[i];
-        if (ys[i] < miny) miny = ys[i]; if (ys[i] > maxy) maxy = ys[i];
-        if (us[i] < umin) umin = us[i]; if (us[i] > umax) umax = us[i];
-        if (vs[i] < vmin) vmin = vs[i]; if (vs[i] > vmax) vmax = vs[i];
-    }
-    const int sx0 = minx + (ofx << 2), sx1 = maxx + (ofx << 2), sy0 = miny + (ofy << 2), sy1 = maxy + (ofy << 2);
-    if (sx1 < s_ctxCx0 || sx0 >= s_ctxCx1 || sy1 < s_ctxCy0 || sy0 >= s_ctxCy1) return true;
-    if (sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095 || sx1 - sx0 > 16000 || sy1 - sy0 > 16000) return false;
-    const int uw = (umax > umin) ? (umax - umin) : 1, vh = (vmax > vmin) ? (vmax - vmin) : 1;
-    if (uw > 64 || vh > 64 || !upload_win((p->tpage & 15) * 64, ((p->tpage >> 4) & 1) * 256, p->clut, umin, vmin, uw, vh)) return false;
-    if (s_rspOfx != ofx || s_rspOfy != ofy)
-    {
-        s_rspOfx = ofx; s_rspOfy = ofy;
-        track_ovl_switch(s_d2gpuOvl);
-        rspq_write(s_d2gpuOvl, D2G_CMD_SET_OFFSET, 0, ((uint32_t)(int16_t)ofx << 16) | ((uint32_t)(int16_t)ofy & 0xFFFF));
-    }
-    if (s_rspTexOu != s_upOu || s_rspTexOv != s_upOv)
-    {
-        s_rspTexOu = s_upOu; s_rspTexOv = s_upOv;
-        track_ovl_switch(s_d2gpuOvl);
-        rspq_write(s_d2gpuOvl, D2G_CMD_SET_TEX_ORIGIN, 0, ((uint32_t)(uint16_t)s_upOu << 16) | ((uint32_t)(uint16_t)s_upOv & 0xFFFF));
-    }
-    if (!s_perspOn) { rdpq_mode_persp(true); s_perspOn = true; }
-    __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
-    s_tmemDirty = false;
-    const uint32_t col0 = ((uint32_t)s_shadeLut[p->r0] << 16) | ((uint32_t)s_shadeLut[p->g0] << 8) | s_shadeLut[p->b0];
-    const uint32_t col1 = ((uint32_t)s_shadeLut[p->r1] << 16) | ((uint32_t)s_shadeLut[p->g1] << 8) | s_shadeLut[p->b1];
-    const uint32_t col2 = ((uint32_t)s_shadeLut[p->r2] << 16) | ((uint32_t)s_shadeLut[p->g2] << 8) | s_shadeLut[p->b2];
-    uint32_t iw[3];
-    for (int i = 0; i < 3; ++i) { const unsigned d = q->depth[i] ? q->depth[i] : 1u; iw[i] = 65536u / d; }
-    track_ovl_switch(s_d2gpuOvl);
-    rspq_write(s_d2gpuOvl, D2G_CMD_POLY_GT3P, col0,
-               ((uint32_t)(uint16_t)xs[0] << 16) | (uint16_t)ys[0], ((uint32_t)(uint16_t)xs[1] << 16) | (uint16_t)ys[1], ((uint32_t)(uint16_t)xs[2] << 16) | (uint16_t)ys[2],
-               ((uint32_t)us[0] << 24) | ((uint32_t)vs[0] << 16) | ((uint32_t)us[1] << 8) | vs[1], ((uint32_t)us[2] << 24) | ((uint32_t)vs[2] << 16),
-               col1, col2, iw[0], iw[1], iw[2], ((uint32_t)q->depth[0] << 16) | q->depth[1], (uint32_t)q->depth[2] << 16);
-    d2_drawn();
-    s_rspFT4Count++;
-    s_triCount++;
-    s_texTriCount++;
-    return true;
-}
+static bool rsp_gt3p(const D2CarGT3 *q, int ofx, int ofy) { (void)q; (void)ofx; (void)ofy; return false; }
 static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *depth, int ofx, int ofy, bool q = false)
 {
     if (s_texFormat != TF_4_BIT)
@@ -2488,46 +2304,36 @@ static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *dep
     }
 
     const int width = umax - umin + 1, height = vmax - vmin + 1;
-    if (width > 64 || height > 64 ||
-        !upload_region(p->tpage, p->clut, umin, vmin, width, height, 1))
-        return false;
-
-    if (!s_perspOn) { rdpq_mode_persp(true); s_perspOn = true; }   // fica ligado entre quads de chao seguidos
-    __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
-#if defined(D2_GROUND_RSP) && !defined(D2_ZBUFFER)
+    if (width > 64 || height > 64) return false;
+#ifndef D2_ZBUFFER
     if (__builtin_expect(!q && s_d2gpuOvl && s_ctxSx16 == 65536 && s_ctxSy16 == 65536, 1))
-    {   // o RSP monta os 4 vertices e os 2 triangulos (D2G_Cmd_GroundQuad): um comando de 13 palavras no overlay do jogo,
-        // em vez de 6x TRIANGLE_DATA + 2x TRIANGLE no overlay do rdpq. Opcional: medido sem ganho (-0,7%, ruido de layout)
-        // e a imagem nao fica bit a bit igual ao caminho do rdpq; fica para quando a projecao tambem for para o RSP.
+    {   // o RSP liga a perspectiva, escolhe janela e paleta e monta os dois triangulos (D2G_Cmd_GroundW)
+        d2w_ready();
+        track_ovl_switch(s_d2gpuOvl);
         if (s_rspOfx != ofx || s_rspOfy != ofy)
         {
             s_rspOfx = ofx; s_rspOfy = ofy;
-            track_ovl_switch(s_d2gpuOvl);
             rspq_write(s_d2gpuOvl, D2G_CMD_SET_OFFSET, 0, ((uint32_t)(int16_t)ofx << 16) | ((uint32_t)(int16_t)ofy & 0xFFFF));
-        }
-        if (s_rspTexOu != s_upOu || s_rspTexOv != s_upOv)
-        {
-            s_rspTexOu = s_upOu; s_rspTexOv = s_upOv;
-            track_ovl_switch(s_d2gpuOvl);
-            rspq_write(s_d2gpuOvl, D2G_CMD_SET_TEX_ORIGIN, 0, ((uint32_t)(uint16_t)s_upOu << 16) | ((uint32_t)(uint16_t)s_upOv & 0xFFFF));
         }
         uint32_t iw[4];
         for (int i = 0; i < 4; ++i) { const unsigned d = depth[i] ? depth[i] : 1u; iw[i] = 65536u / d; }
         const uint32_t col = ((uint32_t)s_shadeLut[p->r0] << 16) | ((uint32_t)s_shadeLut[p->g0] << 8) | s_shadeLut[p->b0];
-        track_ovl_switch(s_d2gpuOvl);
-        rspq_write(s_d2gpuOvl, D2G_CMD_GROUND_QUAD, col,
-                   ((uint32_t)(uint16_t)x[0] << 16) | (uint16_t)y[0], ((uint32_t)(uint16_t)x[1] << 16) | (uint16_t)y[1],
-                   ((uint32_t)(uint16_t)x[2] << 16) | (uint16_t)y[2], ((uint32_t)(uint16_t)x[3] << 16) | (uint16_t)y[3],
-                   ((uint32_t)u[0] << 24) | ((uint32_t)v[0] << 16) | ((uint32_t)u[1] << 8) | v[1],
-                   ((uint32_t)u[2] << 24) | ((uint32_t)v[2] << 16) | ((uint32_t)u[3] << 8) | v[3],
-                   iw[0], iw[1], iw[2], iw[3],
+        const uint32_t *pw = (const uint32_t *)&p->r0;
+        rspq_write(s_d2gpuOvl, D2G_CMD_GROUNDW, col, pw[1], (pw[2] & 0xFFFF0000u) | d2_pal_key(p->clut), pw[3], pw[4], pw[5], (pw[6] & 0xFFFF0000u) | (uint32_t)((umin << 8) | vmin),
+                   pw[7], (pw[8] & 0xFFFF0000u) | (uint32_t)((width << 8) | height), iw[0], iw[1], iw[2], iw[3],
                    ((uint32_t)depth[0] << 16) | depth[1], ((uint32_t)depth[2] << 16) | depth[3]);
+        d2w_done(true);
         d2_drawn();
         s_triCount += 2;
         s_texTriCount += 2;
         return true;
     }
 #endif
+    if (!upload_region(p->tpage, p->clut, umin, vmin, width, height, 1))
+        return false;
+
+    if (!s_perspOn) { rdpq_mode_persp(true); s_perspOn = true; }   // fica ligado entre quads de chao seguidos
+    __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILE(0) | AUTOSYNC_TMEM(0));
     // triangulos com perspectiva montados direto (sem floorf/divisao por triangulo de rdpq_triangle): mesmos dados que
     // rdpq_triangle_rsp enviaria (x,y s13.2; cor; s,t s10.5; w e 1/w em s16.16), 4 vertices computados uma vez para os 2 triangulos
     const uint32_t rgbaG = ((uint32_t)s_shadeLut[p->r0] << 24) | ((uint32_t)s_shadeLut[p->g0] << 16) | ((uint32_t)s_shadeLut[p->b0] << 8) | 255u;
@@ -2842,6 +2648,56 @@ static int d2_native_dr_own(P_TAG *tag)
     }
     }
 }
+// Pacote de 4 bits opaco no caso comum: limites de XY e UV direto das palavras do pacote e um unico comando para o RSP
+static inline __attribute__((always_inline)) bool d2w_state_ok(int tpage)
+{
+    if (__builtin_expect((tpage & 0x180) | s_envDirty | s_perspOn | (s_ctxSx16 ^ 65536) | (s_ctxSy16 ^ 65536) | !activeDrawEnv.dfe | !s_scene | !s_d2gpuOvl | !s_slots | d2_fe_safe, 0)) return false;
+    activeDrawEnv.tpage = tpage; s_texFormat = TF_4_BIT;
+    if (__builtin_expect(s_batchKey != 8, 0)) begin_batch(true, BM_NONE);
+    return true;
+}
+#define D2_MM(lo, hi, v) do { const int vv_ = (v); if (vv_ < lo) lo = vv_; if (vv_ > hi) hi = vv_; } while (0)
+static inline __attribute__((always_inline)) bool d2w_poly(const uint32_t *w, const bool quad)
+{   // devolve false se o poligono precisa do caminho geral (coordenada fora do alcance do RSP ou UV maior que a janela)
+    const int st = quad ? 2 : 3;           // palavras entre vertices: FT4 (cor, xy, uv, xy, uv...) e GT3 (cor, xy, uv, cor, xy, uv...)
+    const uint32_t a0 = w[1], a1 = w[1 + st], a2 = w[1 + 2 * st], a3 = quad ? w[7] : a2;
+    const uint32_t t0 = w[2], t1 = w[2 + st], t2 = w[2 + 2 * st], t3 = quad ? w[8] : t2;
+    int x0 = (int32_t)a0 >> 16, x1 = x0, y0 = (int16_t)a0, y1 = y0;
+    D2_MM(x0, x1, (int32_t)a1 >> 16); D2_MM(x0, x1, (int32_t)a2 >> 16); D2_MM(y0, y1, (int16_t)a1); D2_MM(y0, y1, (int16_t)a2);
+    if (quad) { D2_MM(x0, x1, (int32_t)a3 >> 16); D2_MM(y0, y1, (int16_t)a3); }
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const int sx0 = (x0 + ofx) << 2, sx1 = (x1 + ofx) << 2, sy0 = (y0 + ofy) << 2, sy1 = (y1 + ofy) << 2;
+    if (sx1 < s_ctxCx0 || sx0 >= s_ctxCx1 || sy1 < s_ctxCy0 || sy0 >= s_ctxCy1) return true;
+    if (sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095) return false;
+    int u0 = t0 >> 24, u1 = u0, v0 = (t0 >> 16) & 255, v1 = v0;
+    D2_MM(u0, u1, (int)(t1 >> 24)); D2_MM(u0, u1, (int)(t2 >> 24)); D2_MM(v0, v1, (int)((t1 >> 16) & 255)); D2_MM(v0, v1, (int)((t2 >> 16) & 255));
+    if (quad) { D2_MM(u0, u1, (int)(t3 >> 24)); D2_MM(v0, v1, (int)((t3 >> 16) & 255)); }
+    const int uw = u1 > u0 ? u1 - u0 : 1, vh = v1 > v0 ? v1 - v0 : 1;
+    if (uw > 64 || vh > 64) return false;
+    d2w_ready();
+    track_ovl_switch(s_d2gpuOvl);
+    if (s_rspOfx != ofx || s_rspOfy != ofy)
+    { s_rspOfx = ofx; s_rspOfy = ofy; rspq_write(s_d2gpuOvl, D2G_CMD_SET_OFFSET, 0, ((uint32_t)(int16_t)ofx << 16) | ((uint32_t)(int16_t)ofy & 0xFFFF)); }
+#define D2_SHW(c) (((uint32_t)s_shadeLut[(c) >> 24] << 16) | ((uint32_t)s_shadeLut[((c) >> 16) & 255] << 8) | s_shadeLut[((c) >> 8) & 255])
+    const uint32_t c0 = w[0], col = D2_SHW(c0), uvc = (t0 & 0xFFFF0000u) | d2_pal_key(t0 & 0xFFFF), mn = (uint32_t)((u0 << 8) | v0);
+    if (quad)
+    {
+        if (s_rspAlpha != 255) { s_rspAlpha = 255; rspq_write(s_d2gpuOvl, D2G_CMD_SET_ALPHA, 0, 255u); }
+        rspq_write(s_d2gpuOvl, D2G_CMD_POLY_FT4W, col, a0, uvc, a1, t1, a2, (t2 & 0xFFFF0000u) | mn, a3, (t3 & 0xFFFF0000u) | (uint32_t)((uw << 8) | vh));
+        s_triCount += 2; s_texTriCount += 2;
+    }
+    else
+    {
+        const uint32_t c1 = w[3], c2 = w[6];
+        rspq_write(s_d2gpuOvl, D2G_CMD_POLY_GT3W, col, a0, uvc, ((uint32_t)uw << 24) | D2_SHW(c1), a1, t1, ((uint32_t)vh << 24) | D2_SHW(c2), a2, (t2 & 0xFFFF0000u) | mn);
+        s_triCount++; s_texTriCount++;
+    }
+    d2w_done(false);
+    d2_drawn();
+    return true;
+}
+static __attribute__((noinline)) bool d2w_ft4(const POLY_FT4 *p) { return d2w_state_ok(p->tpage) && d2w_poly((const uint32_t *)&p->r0, true); }
+static __attribute__((noinline)) bool d2w_gt3(const POLY_GT3 *p) { return d2w_state_ok(p->tpage) && d2w_poly((const uint32_t *)&p->r0, false); }
 extern "C" int d2_native_dispatch(P_TAG *tag)
 {
 #if D2_LOG
@@ -2849,9 +2705,10 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
 #endif
     if (__builtin_expect(tag->code == D2_CARQ_CODE, 0) && getlen(tag) == D2_GROUND_WORDS) return d2_car_persp_draw((D2CarGT3 *)tag);
     if (__builtin_expect(s_perspOn, 0) && !((tag->code == D2_GROUND_CODE || tag->code == D2_GROUNDQ_CODE) && getlen(tag) == D2_GROUND_WORDS)) persp_off();
-    if (__builtin_expect(tag->code == 0xB3 || tag->code == D2_FT4_CODE || tag->code == 0x2C, 1)) { s_nFt4++; return d2_native_ft4((POLY_FT4*)tag); }
+    if (__builtin_expect(tag->code == 0xB3 || tag->code == D2_FT4_CODE || tag->code == 0x2C, 1)) { s_nFt4++; if (d2w_ft4((const POLY_FT4 *)tag)) return 9; return d2_native_ft4((POLY_FT4*)tag); }
     if (__builtin_expect(tag->code == D2_CARGT3_CODE, 1)) {   // triangulo gouraud de carro (pacote proprio, 0xB7)
         s_nDirect++;
+        if (d2w_gt3((const POLY_GT3 *)tag)) return 9;
         if (!d2_gt3_fast((POLY_GT3 *)tag)) { tag->code = 0x34; s_gt3Skip = true; return d2_direct_poly(tag); }
         return 9;
     }

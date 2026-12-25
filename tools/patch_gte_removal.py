@@ -683,6 +683,9 @@ def register(P, R):
         "d2x_rt_sv(&scratchPadMat, &lightsourcevector, (SVECTOR*)light_matrix.m[0]); /*d2x-cl*/")
     PGW('Game/C/cars.c', "setupLightingMatrices();\nGT3rgb = combointensity & 0xffffffU | 0x34000000;\nd2x_setrgbc(GT3rgb);",
         "GT3rgb = combointensity & 0xffffffU | 0x34000000;\n\t\tconst int lbk = (gTimeOfDay == TIME_NIGHT ? 48 : 140) << 4; /*d2x-cl2*/")
+    # build limpo: o lote 13 (d2x-ns) ja tirou o SetTransVector antes de a camera da carroceria (d2x-c8) casar; mesma camera na forma pos-ns
+    P('Game/C/cars.c', "\t/*d2x-ns*/ d2x_rtv_pos(matrix, pos, &cog, &modelLocation);\n\n\tplotNewCarModel(car, palette);\n}",
+      "\t/*d2x-ns*/ d2x_rtv_pos(matrix, pos, &cog, &modelLocation);\n\tD2XCam ccam; d2x_cam_rt(&ccam, matrix, (const int *)&modelLocation); d2_drawcam = &ccam; /*d2x-c8*/\n\n\tplotNewCarModel(car, palette);\n\td2_drawcam = 0;\n}")
     # build limpo: o R 'norgbc' (acima) ja trocou o setrgbc por comentario antes do PGW anterior casar; mesma troca na forma pos-norgbc
     R('Game/C/cars.c', r'setupLightingMatrices\(\);\s*GT3rgb = combointensity & 0xffffffU \| 0x34000000;\s*/\*d2x-norgbc\*/',
       lambda m: "GT3rgb = combointensity & 0xffffffU | 0x34000000;\n\t\tconst int lbk = (gTimeOfDay == TIME_NIGHT ? 48 : 140) << 4; /*d2x-cl2*/")
