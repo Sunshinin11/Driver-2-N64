@@ -12,10 +12,10 @@ void d2_sys_present(const char *who);
 void d2_sys_init(void);                      // port/n64/d2_entry.cpp
 
 #ifndef N64_OVERSCAN_X
-#define N64_OVERSCAN_X 36
+#define N64_OVERSCAN_X 0
 #endif
 #ifndef N64_OVERSCAN_Y
-#define N64_OVERSCAN_Y 28
+#define N64_OVERSCAN_Y 0
 #endif
 
 // Fracas: se a libc do libdragon nao tiver, o jogo ainda linka.

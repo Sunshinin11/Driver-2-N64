@@ -59,6 +59,8 @@ static VPSlot s_vp[VP_MAXS];
 static VCEnt s_vpOut[VP_MAXV] __attribute__((aligned(16)));
 static int s_vpN, s_vpPos, s_vpUsed, s_vpOfx, s_vpOfy;
 static unsigned int s_vpH;
+static int s_vpCar0 = 0x7fffffff;      // primeiro pedido de carro do quadro
+extern "C" void d2_vp_cars_begin(void) { s_vpCar0 = s_vpN; }
 static bool s_vpOk, s_vpOn;
 static int s_vpGrpEnd[4], s_vpGrps, s_vpGrpSynced;   // fim (em pedidos) de cada grupo enviado; grupos ja esperados
 #ifdef D2_RSP_PROJ_LOG
@@ -84,6 +86,7 @@ extern "C" void d2_vp_begin(void)
 	}
 #endif
 	s_vpN = s_vpPos = s_vpUsed = s_vpGrps = s_vpGrpSynced = 0; s_vpOn = false;
+	s_vpCar0 = 0x7fffffff;
 	s_vpH = d2xvp.h; s_vpOfx = d2xvp.ofx; s_vpOfy = d2xvp.ofy;
 	s_vpOk = s_vpH <= 0xffff;
 	if (!s_vpOk) return;
@@ -165,7 +168,7 @@ static const VCEnt *vp_find(const SVECTOR *src)
 	if (s_vcCam0.h != s_vpH || s_vcCam0.ofx != s_vpOfx || s_vcCam0.ofy != s_vpOfy) return nullptr;
 	const int *r = &s_vcCam0.r11;
 	const int ct0 = (int)(s_vcCam0.tx >> 12), ct1 = (int)(s_vcCam0.ty >> 12), ct2 = (int)(s_vcCam0.tz >> 12);
-	for (int k = s_vpPos; k < s_vpN && k < s_vpPos + 8; k++)
+	for (int k = s_vpPos; k < s_vpN && k < s_vpPos + 10; k++)
 	{
 		const VPSlot &sl = s_vp[k];
 		if (sl.src != src || sl.tr[0] != ct0 || sl.tr[1] != ct1 || sl.tr[2] != ct2) continue;
@@ -285,7 +288,20 @@ static inline const VCEnt *vc_get_lit(int i)
 	return e;
 }
 // carros: o motor chama d2_vc_car_begin(vlist) antes do laco e d2_vc_car_rtpt3(indices) por triangulo (no lugar de LDV3 + RTPT)
-extern "C" void d2_vc_car_begin(const void *vlist) { vc_begin((const SVECTOR *)vlist); }
+extern "C" void d2_vc_car_begin(const void *vlist)
+{
+#ifdef D2_RSP_PROJ
+	if (s_vpCar0 < s_vpN)
+	{	// pedidos dos carros (D2VpCars): a procura recomeca no primeiro carro a cada chamada
+		const bool on = s_vpOn; const int pos = s_vpPos;
+		s_vpOn = true; s_vpPos = s_vpCar0;
+		vc_begin((const SVECTOR *)vlist);
+		s_vpOn = on; s_vpPos = pos;
+		return;
+	}
+#endif
+	vc_begin((const SVECTOR *)vlist);
+}
 static inline short vc_sx(unsigned int xy) { return (short)(xy & 0xffff); }
 static inline short vc_sy(unsigned int xy) { return (short)(xy >> 16); }
 #ifdef D2_CAR_PERSP
@@ -369,6 +385,23 @@ static inline void vc_campos(int i, SVECTOR *out) { out->vx = s_vcCam[i][0]; out
 
 // Pacote próprio do N64. Mantém o tamanho/layout compacto do FT4 para caber na
 // primtab e na OT original, mas não representa um comando da GPU do PS1.
+// Quad inteiro fora da tela de 320x256 (todos os x < 0, x > 320, y < 0 ou y > 256): nem vira primitiva (o despacho o descartaria)
+static inline bool vc_off4(unsigned int a, unsigned int b, unsigned int c, unsigned int d)
+{
+	if (a & b & c & d & 0x80008000u) return true;
+#define D2_OFFR(v) ((((v) & 0x07FF07FFu) ^ 0x04000400u) + 0x02FF02BFu)
+	return (D2_OFFR(a) & D2_OFFR(b) & D2_OFFR(c) & D2_OFFR(d) & 0x08000800u) != 0;
+}
+#define VC_OFF4(A, B, C, D) (__builtin_expect(vc_off4(A, B, C, D), 0) && NumPlayers == 1)
+// As proximas linhas de cache da area de primitivas serao sobrescritas por inteiro: cria a linha sem ler a RAM
+static char *s_primLine;
+static inline void prim_ahead(void *p)
+{
+	char *l = s_primLine; const char *e = (char *)p + 64;
+	if (__builtin_expect((unsigned)(l - (char *)p) > 80u, 0)) l = (char *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
+	while (l < e) { __asm__ volatile("cache 0x0D,0(%0)" : : "r"(l) : "memory"); l += 16; }
+	s_primLine = l;
+}
 static inline void d2n_set_ft4(POLY_FT4 *p) { setlen(p, 9); setcode(p, 0xB3); }
 
 // The projection saturates below half the geom screen distance. Keep
@@ -434,7 +467,10 @@ void Tile1x1(MODEL *model)
 		if (opz > 0)
 		{
 			const VCEnt *D = vc_get(polys->v2);
+			if (!VC_OFF4(A->xy, B->xy, C->xy, D->xy))
+			{
 			prims = (POLY_FT4 *)plotContext.primptr;
+			prim_ahead(prims);
 
 			d2_st_b4(&prims->r0, plotContext.colour);
 			d2n_set_ft4(prims);
@@ -456,6 +492,7 @@ void Tile1x1(MODEL *model)
             const int bytes = ground_packetq(prims, &plotContext, A, B, C, D);
 			addPrim(plotContext.ot + (Z >> 1) + ofse, prims);
 			plotContext.primptr += bytes;
+			}
 		}
 		polys = (PL_POLYFT4 *)((char *)polys + plotContext.polySizes[ptype]);
 	}
@@ -589,8 +626,7 @@ static void draw_mesh(MVERTEX (*VSP)[5][5], int n, _pct *pc,
 	for (int index = 0; index < numPolys; index++)
 	{
 		const unsigned char *mp = numPolys == 1 ? s_meshMap[0] : s_meshMap[index];
-		d2n_set_ft4(prim);
-		d2_st_b4(&prim->r0, pc->colour);
+		prim_ahead(prim);
 
 		int opz = vc_nclip(xy[mp[0]], xy[mp[1]], xy[mp[2]]);
 		const int zz = vc_avsz3(z[mp[0]], z[mp[1]], z[mp[2]]);
@@ -599,8 +635,10 @@ static void draw_mesh(MVERTEX (*VSP)[5][5], int n, _pct *pc,
 			if (pc->flags & PLOT_NO_CULL) opz = 1;
 			else opz = -opz;
 		}
-		if (opz > 0 && zz > 5)
+		if (opz > 0 && zz > 5 && !VC_OFF4(xy[mp[0]], xy[mp[1]], xy[mp[2]], xy[mp[3]]))
 		{
+			d2n_set_ft4(prim);
+			d2_st_b4(&prim->r0, pc->colour);
 
 			d2_st_ss(&prim->x0, xy[mp[0]]);
 			d2_st_ss(&prim->x1, xy[mp[1]]);
@@ -755,9 +793,9 @@ void PlotBuildingModel(MODEL *model, int rot, _pct *pc)
 		else
 			pc->colour = pc->f4colourTable[r - polys->th & 31];
 
-		if (opz > 0)
+		const VCEnt *D;
+		if (opz > 0 && (D = vc_get(polys->v2), !VC_OFF4(A->xy, B->xy, C->xy, D->xy)))
 		{
-			const VCEnt *D = vc_get(polys->v2);
 			pc->tpage = (*pc->ptexture_pages)[polys->texture_set];
 			pc->clut = (*pc->ptexture_cluts)[polys->texture_set][polys->texture_id];
 #if defined(D2_DIST_BAL) && defined(D2_FLAT_DIST)
@@ -782,6 +820,7 @@ void PlotBuildingModel(MODEL *model, int rot, _pct *pc)
 #endif
 
 			prims = (POLY_FT4 *)pc->primptr;
+			prim_ahead(prims);
 			d2n_set_ft4(prims);
 			d2_st_b4(&prims->r0, pc->colour);
 
@@ -888,7 +927,9 @@ void PlotBuildingModelSubdivNxN(MODEL *model, int rot, _pct *pc, int n)
 			if (n == 0 || diff << 2 <= minZ - 350)
 			{
 				const VCEnt *D = vc_get(polys->v2);
+				if (VC_OFF4(A->xy, B->xy, C->xy, D->xy)) { polys = (PL_POLYFT4 *)((char *)polys + pc->polySizes[ptype]); continue; }
 				prims = (POLY_FT4 *)pc->primptr;
+				prim_ahead(prims);
 				d2n_set_ft4(prims);
 				d2_st_b4(&prims->r0, pc->colour);
 

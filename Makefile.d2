@@ -94,9 +94,11 @@ $(OBJS): $(FLAGS_FILE)
 D2_DEFS = -DUSE_PGXP=0 -DNTSC_VERSION -DD2_N64=1 -DBUILD_CONFIGURATION_STRING=\"n64\" $(D2_OPT) $(D2_EXTRA)
 CXX_GAME = -include port/compat/d2_n64_compat.h -include stdarg.h -x c++ -std=gnu++14 -fpermissive -w -fno-exceptions -fno-rtti $(D2_DEFS) $(D2_INC) -MMD -MP
 
-# Margem de seguranca de video (pontos do VI, base 640x480). 0 = imagem inteira (emulador).
-OVERSCAN_X ?= 36
-OVERSCAN_Y ?= 28
+# Margem de seguranca de video (pontos do VI, base 640x480). 0 = imagem inteira, 1:1, como no PS1 (padrao). Valores maiores (ex.: 36 e 28)
+# encolhem a imagem para TVs de tubo que cortam as bordas, mas reamostram tudo: o texto fica borrado.
+OVERSCAN_X ?= 0
+OVERSCAN_Y ?= 0
+$(OBJ_DIR)/port/n64/psyx_rdp.o: N64_CXXFLAGS += -DN64_OVERSCAN_X=$(OVERSCAN_X) -DN64_OVERSCAN_Y=$(OVERSCAN_Y)
 $(OBJ_DIR)/port/n64/main_n64.o: N64_CFLAGS += -DN64_OVERSCAN_X=$(OVERSCAN_X) -DN64_OVERSCAN_Y=$(OVERSCAN_Y)
 
 # 1a: flags dos arquivos quentes. A libdragon liga -ftrivial-auto-var-init=pattern em tudo (cada vetor local e preenchido
