@@ -5,7 +5,7 @@ param(
     [ValidateSet(1, 2, 3, 4)][int]$LpkCacheBlocks = 4,
     [switch]$LpkProfile,
     # Ritmo de apresentacao: 3 = minimo de 3 VBlanks, 20 FPS travado (padrao); 0 = livre
-    [ValidateSet(0, 1, 2, 3, 4, 5)][int]$FramePace = 3,
+    [ValidateSet(0, 1, 2, 3, 4, 5)][int]$FramePace = 0,
     # Aplica a fila maior do RSP na libdragon, reinstala e recompila tudo do zero.
     # -Libdragon e opcional: sem ele o script procura o clone sozinho no WSL.
     [switch]$AtualizarLibdragon,

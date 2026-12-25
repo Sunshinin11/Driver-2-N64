@@ -17,6 +17,7 @@
 extern "C" {
 #include "d2_vram.h"
 #include "d2_ground.h"
+#include "d2_xf.h"
 #include "d2_ticks.h"
 #include "d2_phase.h"
 // marca de uso do autosync da rdpq em linha (a funcao da libdragon so faz este OR; autosync ocupa os 17 bits de cima de rdpq_tracking)
@@ -163,11 +164,27 @@ enum {   // rsp_d2gpu.S
     D2G_CMD_GROUNDW    = 9,
     D2G_CMD_SPLITW     = 10,
     D2G_CMD_SET_BIAS   = 11,
+    D2G_CMD_SET_FOG    = 12,     // so no microcodigo do modo N64
 };
 
 #ifdef D2_ZBUFFER
 // z-buffer opcional (-DD2_ZBUFFER): superficie de 320x240x16 (150 KB), anexada so na tela de jogo (os menus de 512x480 nao usam Z)
 static surface_t s_zbuf;
+// ---- nevoa do modo N64: comeca em FIM - D2_FOG_SPAN e fecha em FIM (unidades de profundidade do jogo). A cor sai do horizonte do ceu
+#ifndef D2_FOG_END
+#define D2_FOG_END 9500
+#endif
+#ifndef D2_FOG_SHIFT
+#define D2_FOG_SHIFT 5
+#endif
+#define D2_FOG_SPAN ((512 << D2_FOG_SHIFT) / 3)
+#define D2_FOG_ZSKY (D2_FOG_END - 600)     // o ceu grava esta profundidade: predio alem dela some atras do ceu em vez de virar uma placa chapada acima da nevoa
+#ifndef D2_FOG_SKY
+#define D2_FOG_SKY 72         // altura da nevoa no ceu, em pontos acima do horizonte
+#endif
+extern "C" { int d2_fog_far = D2_FOG_ZSKY; }   // o motor nao desenha o que a nevoa ja escondeu (draw.c, so no modo N64)
+static uint32_t s_fogRGB = 0x808890;
+static int s_hzA, s_hzB, s_hzC;     // altura sobre o horizonte de um ponto da tela, em 1/4096 de ponto: A * x + B * y + C
 static bool s_zOn;          // este quadro tem Z anexado
 static bool s_zCur;         // o modo atual do RDP testa Z (so primitivos com coeficientes de Z)
 #define D2_IWONE (s_zmodeCur ? 16777216u : 65536u)   // 1/W em s16.16 com W = d / 256: 8 bits a mais de precisao para o Z
@@ -686,6 +703,11 @@ static void set_mode(bool textured, int fmt, BlendMode blend)
 
     int pa = 0;
     if (blend == BM_AVERAGE) pa = 128;
+#ifdef D2_ZBUFFER
+    const bool fogMux = s_zmodeCur && textured && blend == BM_NONE;
+#else
+    const bool fogMux = false;
+#endif
     const bool mixCI = ciSub && blend == BM_AVERAGE;       // paleta mista (fonte): cor e alfa vem da TLUT IA16
 
     if (isRgba32)
@@ -714,6 +736,7 @@ static void set_mode(bool textured, int fmt, BlendMode blend)
     {
         if (mixCI) rdpq_mode_combiner(RDPQ_COMBINER1((TEX0, ZERO, SHADE, ZERO), (ZERO, ZERO, ZERO, TEX0)));
         else if (pa) rdpq_mode_combiner(RDPQ_COMBINER1((TEX0, ZERO, SHADE, ZERO), (TEX0, ZERO, PRIM, ZERO)));
+        else if (fogMux) rdpq_mode_combiner(RDPQ_COMBINER1((TEX0, ZERO, SHADE, ZERO), (ZERO, ZERO, ZERO, TEX0)));   // o alfa da SHADE e so da nevoa
         else    rdpq_mode_combiner(RDPQ_COMBINER_TEX_SHADE);
         rdpq_mode_alphacompare(1);
         rdpq_mode_tlut(mixCI ? TLUT_IA16 : fmt == TF_16_BIT ? TLUT_NONE : TLUT_RGBA16);
@@ -743,6 +766,8 @@ static void set_mode(bool textured, int fmt, BlendMode blend)
 #else
     rspq_wait();
     mr.som = rdpq_get_other_modes_raw() & 0x00FFFFFFFFFFFFFFull; mr.comb = rdpq_get_combiner_raw() & 0x00FFFFFFFFFFFFFFull; mr.ok = true;
+    // nevoa: so escolhe as entradas do misturador (IN_RGB * SHADE_ALPHA + FOG_RGB * resto); quem liga e o RSP, junto com o Z (D2G_Bind)
+    if (fogMux) { mr.som |= 0x0AF00000ull; rdpq_set_other_modes_raw(mr.som); }
     s_somCur = mr.som;
 #endif
 }
@@ -1412,6 +1437,7 @@ char PsyX_BeginScene(void)
     {   // troca de modo grafico: so entre quadros; o RSP e os caches de estado da CPU recomecam do zero
         s_zmodeCur = d2_zmode != 0; s_d2gpuOvl = s_zmodeCur ? s_ovlN64 : s_ovlPs1;
         s_rspOfx = -32768; s_rspOfy = -32768; s_rspAlpha = -1; s_palDead = true;
+        for (ModeRaw &m : s_modeRaw) m.ok = false;       // o modo opaco muda com a nevoa
         if (!s_zmodeCur && s_zbuf.buffer) { rspq_wait(); surface_free(&s_zbuf); }
     }
     s_zOn = s_zmodeCur && s_fb->width == 320 && s_fb->height == 240;
@@ -1433,7 +1459,12 @@ char PsyX_BeginScene(void)
     rdpq_fill_rectangle(0, 0, SCREEN_W, SCREEN_H);
     d2_drawn();
 #ifdef D2_ZBUFFER
-    if (s_zOn) { rdpq_clear_z(0xFFFC); d2_drawn(); }
+    if (s_zOn)
+    {
+        rdpq_clear_z(0xFFFC); d2_drawn();
+        rdpq_set_fog_color(RGBA32((s_fogRGB >> 16) & 255, (s_fogRGB >> 8) & 255, s_fogRGB & 255, 255));
+        track_ovl_switch(s_d2gpuOvl); rspq_write(s_d2gpuOvl, D2G_CMD_SET_FOG, 0, ((uint32_t)D2_FOG_END << 16) | D2_FOG_SHIFT); track_ovl_switch(0);
+    }
 #endif
     s_modeKey = -1;
     s_batchKey = -1;
@@ -1453,6 +1484,7 @@ void PsyX_EndScene(void)
     if (!s_scene) { d2_sys_note_frame(); return; }
     s_scene = false;
     D2DBG("[rdp] EndScene f=%d vbl=%d tris=%d tex=%d\n", d2_rdp_frames, d2_sys_vbl_count(), s_triCount, s_texTriCount);
+#ifndef D2_QUIET
     {   // telemetria: VBlanks entre apresentacoes (mediana, p95, proporcao > 2 VBlanks), heap e custo por regiao; janela de 300 quadros
         static int lastVbl = -1, prevD = 0; static unsigned int hist[8]; static unsigned int n, slow, jitter;
         const int v = d2_sys_vbl_count();
@@ -1494,8 +1526,10 @@ void PsyX_EndScene(void)
     if ((d2_rdp_frames % 30) == 0) { debugf("[wait] n=%u/%u/%u/%u/%u/%u c=%u/%u/%u/%u/%u/%u (por 30 quadros)\n", s_waitN[0], s_waitN[1], s_waitN[2], s_waitN[3], s_waitN[4], s_waitN[5], s_waitC[0], s_waitC[1], s_waitC[2], s_waitC[3], s_waitC[4], s_waitC[5]); for (int i = 0; i < 8; i++) s_waitN[i] = s_waitC[i] = 0; }
     if ((d2_rdp_frames % 30) == 0) debugf("[tex] ld_sombra=%u ld_regiao=%u ld_janela=%u janela_hit=%u/%u tlut=%u banco_hit=%u diretos=%u dticks=%u tcore=%u\n[tri] tris=%u clip=%u clipticks=%u upticks=%u sub=%u\n[up] palT=%u winHitT=%u winMissT=%u regT=%u vramWrites=%u\n", s_cLdSh, s_cLdReg, s_cLdWin, s_cWinHit, s_cCalls, s_cTlut, s_cBankHitX, s_dCntP, s_dTicks, s_tTicks, s_nTri, s_nClip, s_clipTicks, s_upTicks, s_nSub, s_palT, s_winHitT, s_winMissT, s_regT, s_vramWrites - s_vwFrame);
     s_cLdSh = s_cLdReg = s_cLdWin = s_cTlut = s_cWinHit = s_cCalls = 0; s_cBankHitX = 0; s_dCntP = s_dTicks = s_tTicks = s_nTri = s_nClip = s_clipTicks = s_upTicks = s_nSub = 0; s_palT = s_winHitT = s_winMissT = s_regT = s_nHitVw = 0; s_vwFrame = s_vramWrites; s_palT = s_winHitT = s_winMissT = s_regT = 0; s_vwFrame = s_vramWrites;
+#endif
     s_benchTris = s_triCount; s_benchTex = s_texTriCount;
     s_triCount = s_texTriCount = s_subTri = s_calls = 0;
+#ifndef D2_QUIET
     if ((d2_rdp_frames % 30) == 0) {
         debugf("[rsp_ovl] ovl_id=0x%lx f3=%u f4=%u ft4_rsp=%u ft4_cpu=%u ft4_tot=%u ft3=%u dir_ft4=%u ovl_sw=%u\n",
             (unsigned long)s_d2gpuOvl, s_rspF3Count, s_rspF4Count, s_ft4Rsp, s_ft4Cpu, s_ft4Total, s_ft3Total, s_directFt4Total, s_ovlSwitches);
@@ -1521,6 +1555,7 @@ void PsyX_EndScene(void)
         }
 #endif
     }
+#endif
     if (s_d2gpuOvl) {
         track_ovl_switch(s_d2gpuOvl);
         rspq_write(s_d2gpuOvl, D2G_CMD_DRAW_END);
@@ -1659,6 +1694,7 @@ void PsyX_EndScene(void)
 #if D2_LOG
     d2_phase_frame();
 #endif
+#ifndef D2_QUIET
     {   // medicao alinhada ao jogo: janelas de 32 passos de CameraCnt (media, p95, pior quadro, atrasos e posicao)
         extern int CameraCnt;
         extern VECTOR camera_position;
@@ -1704,6 +1740,7 @@ void PsyX_EndScene(void)
             }
         }
     }
+#endif
     s_endStamp[d2_rdp_frames & 1] = s_useCounter;
     d2_rdp_frames++;
     d2_sys_note_frame();
@@ -3088,6 +3125,60 @@ static __attribute__((noinline)) bool d2w_ft4s(const POLY_FT4 *p)
     return d2w_poly(w, true, true, col, alpha);
 }
 #endif
+#ifdef D2_ZBUFFER
+// Horizonte e cor da nevoa deste quadro (DrawSkyDome, sky.c). m = matriz do mundo para a camera (4.12)
+extern "C" void d2_fog_sky(int city, int tod, int weather, int r, int g, int b, const short *m)
+{
+    // cor do ceu logo acima da linha dos predios em DATA/SKYn.RAW: dia, noite, chuva, amanhecer, entardecer
+    static const uint32_t tab[4][5] = {
+        { 0xBCC6D0, 0x2A2C34, 0x767C86, 0xBEB8BE, 0x705038 },    // Chicago
+        { 0xC4D0DA, 0x282D33, 0x545450, 0xBCBABA, 0x70523A },    // Havana
+        { 0xDAE4EC, 0x1C2030, 0xCDC0B0, 0x968D8B, 0x6C6461 },    // Las Vegas
+        { 0xC4CED8, 0x232B34, 0x464E58, 0x76645C, 0x5C422E } };  // Rio
+    const int k = tod == 3 ? 1 : (weather == 1 || weather == 2) ? 2 : tod == 0 ? 3 : tod == 2 ? 4 : 0;
+    const uint32_t c = tab[city & 3][k];
+    s_fogRGB = (((c >> 16) * s_shadeLut[r & 255] / 255) << 16) | ((((c >> 8) & 255) * s_shadeLut[g & 255] / 255) << 8) | ((c & 255) * s_shadeLut[b & 255] / 255);
+    // a segunda linha da matriz traz a proporcao da tela (s): a altura usa y / s^2
+    const int s2 = (m[3] * m[3] + m[4] * m[4] + m[5] * m[5]) >> 12;
+    s_hzA = -m[1]; s_hzB = s2 ? -m[4] * 4096 / s2 : -m[4];
+    s_hzC = -m[7] * (int)d2xvp.h - s_hzA * (d2xvp.ofx >> 16) - s_hzB * (d2xvp.ofy >> 16);
+}
+static inline int fog_sky_depth(uint32_t xy)
+{
+    int e = (s_hzA * ((int32_t)xy >> 16) + s_hzB * (int16_t)xy + s_hzC) >> 12;
+    if (e < 0) e = -4 * e;                                       // abaixo do horizonte (reflexo) some mais rapido
+    if (e > D2_FOG_SKY) e = D2_FOG_SKY;
+    return D2_FOG_END - (e * D2_FOG_SPAN) / D2_FOG_SKY;
+}
+// Pedaco do ceu (bit 13 da pagina): mesmo comando do chao, com profundidade falsa por vertice so para a nevoa e Z fixo em D2_FOG_ZSKY
+static __attribute__((noinline)) bool d2w_sky(POLY_FT4 *p)
+{
+    p->tpage &= ~D2_SKYBIT;
+    if (!s_zOn) return false;
+    const uint32_t *w = (const uint32_t *)&p->r0;
+    const int d0 = fog_sky_depth(w[1]), d1 = fog_sky_depth(w[3]), d2 = fog_sky_depth(w[5]), d3 = fog_sky_depth(w[7]);
+    if (!d2w_state_ok(p->tpage)) return false;
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - D2_DISPY;
+    int x0 = (int32_t)w[1] >> 16, x1 = x0, y0 = (int16_t)w[1], y1 = y0;
+    for (int i = 3; i < 8; i += 2) { D2_MM(x0, x1, (int32_t)w[i] >> 16); D2_MM(y0, y1, (int16_t)w[i]); }
+    const int sx0 = (x0 + ofx) << 2, sx1 = (x1 + ofx) << 2, sy0 = (y0 + ofy) << 2, sy1 = (y1 + ofy) << 2;
+    if (sx1 < s_ctxCx0 || sx0 >= s_ctxCx1 || sy1 < s_ctxCy0 || sy0 >= s_ctxCy1) return true;
+    if (sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095) return false;
+    const int u0 = p->u0 < p->u1 ? p->u0 : p->u1, v0 = p->v0 < p->v2 ? p->v0 : p->v2, uw = d2_ab(p->u1 - p->u0) + 1, vh = d2_ab(p->v2 - p->v0) + 1;
+    if (uw > 64 || vh > 64) return false;
+    d2w_ready();
+    track_ovl_switch(s_d2gpuOvl);
+    if (s_rspOfx != ofx || s_rspOfy != ofy)
+    { s_rspOfx = ofx; s_rspOfy = ofy; rspq_write(s_d2gpuOvl, D2G_CMD_SET_OFFSET, 0, ((uint32_t)(int16_t)ofx << 16) | ((uint32_t)(int16_t)ofy & 0xFFFF)); }
+    const uint32_t c0 = w[0], iw = 16777216u / D2_FOG_ZSKY;
+    rspq_write(s_d2gpuOvl, D2G_CMD_GROUNDW, D2_SHW(c0), w[1], (w[2] & 0xFFFF0000u) | d2_pal_key(w[2] & 0xFFFF), w[3], w[4] | 0x8000u, w[5], (w[6] & 0xFFFF0000u) | (uint32_t)((u0 << 8) | v0),
+               w[7], (w[8] & 0xFFFF0000u) | (uint32_t)((uw << 8) | vh), iw, iw, iw, iw, ((uint32_t)d0 << 16) | (uint32_t)d1, ((uint32_t)d2 << 16) | (uint32_t)d3);
+    d2w_done(true);
+    d2_drawn();
+    s_triCount += 2; s_texTriCount += 2;
+    return true;
+}
+#endif
 extern "C" int d2_native_dispatch(P_TAG *tag)
 {
 #if D2_LOG
@@ -3095,7 +3186,7 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
 #endif
     if (__builtin_expect(tag->code == D2_CARQ_CODE, 0) && getlen(tag) == D2_GROUND_WORDS) return d2_car_persp_draw((D2CarGT3 *)tag);
     if (__builtin_expect(s_perspOn, 0) && !((tag->code == D2_GROUND_CODE || tag->code == D2_GROUNDQ_CODE) && getlen(tag) == D2_GROUND_WORDS)) persp_off();
-    if (__builtin_expect(tag->code == 0xB3 || tag->code == D2_FT4_CODE || tag->code == 0x2C, 1)) { s_nFt4++; if (d2w_ft4((const POLY_FT4 *)tag)) return 9; s_fat = ((const POLY_FT4 *)tag)->tpage & D2_FAT; const int r_ = d2_native_ft4((POLY_FT4*)tag); s_fat = 0; return r_; }
+    if (__builtin_expect(tag->code == 0xB3 || tag->code == D2_FT4_CODE || tag->code == 0x2C, 1)) { s_nFt4++; if (__builtin_expect(((POLY_FT4 *)tag)->tpage & D2_SKYBIT, 0) && d2w_sky((POLY_FT4 *)tag)) return 9; if (d2w_ft4((const POLY_FT4 *)tag)) return 9; s_fat = ((const POLY_FT4 *)tag)->tpage & D2_FAT; const int r_ = d2_native_ft4((POLY_FT4*)tag); s_fat = 0; return r_; }
     if (__builtin_expect(tag->code == D2_CARGT3_CODE, 1)) {   // triangulo gouraud de carro (pacote proprio, 0xB7)
         s_nDirect++;
         if (d2w_gt3((const POLY_GT3 *)tag)) return 9;

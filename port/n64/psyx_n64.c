@@ -12,10 +12,14 @@ void *g_cfg_gameOnTextInput = 0;
 void d2_log_push(const char *s);
 static void d2_log(const char *tag, const char *fmt, va_list ap)
 {
+#ifdef D2_QUIET
+    (void)tag; (void)fmt; (void)ap;
+#else
     char buf[256];
     vsnprintf(buf, sizeof buf, fmt, ap);
     debugf("[%s] %s", tag, buf);
     char line[300]; snprintf(line, sizeof line, "[%s] %s", tag, buf); d2_log_push(line);
+#endif
 }
 void PsyX_Log_Info(const char *fmt, ...)    { va_list ap; va_start(ap, fmt); d2_log("I", fmt, ap); va_end(ap); }
 void PsyX_Log_Warning(const char *fmt, ...) { va_list ap; va_start(ap, fmt); d2_log("W", fmt, ap); va_end(ap); }

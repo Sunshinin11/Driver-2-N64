@@ -16,6 +16,7 @@ O código original em C/C++ executa diretamente no processador MIPS VR4300 do N6
 
 ## Índice
 
+- [Versão 1.0.0](#versão-100-25122026)
 - [Visão Geral e Estado Atual](#visão-geral-e-estado-atual)
 - [Arquitetura Técnica](#arquitetura-técnica)
 - [Requisitos de Sistema](#requisitos-de-sistema)
@@ -28,26 +29,63 @@ O código original em C/C++ executa diretamente no processador MIPS VR4300 do N6
 
 ---
 
+## Versão 1.0.0 (25/12/2026)
+
+Primeira versão completa: do logo de abertura às quatro cidades, com dois modos gráficos e dois idiomas.
+
+### Dois modos gráficos
+Em **Opções > Jogabilidade > Gráficos**, na mesma ROM:
+- **PS1**: fiel ao original, com a textura e a ordem de desenho do PlayStation.
+- **N64**: correção de perspectiva em todo o cenário e nos carros, z-buffer e **neblina por hardware**. A cor da neblina sai do céu de cada cidade e horário, e ela sobe um pouco no horizonte para os prédios sumirem no céu. A névoa é calculada no RSP e misturada no RDP em um ciclo, sem ler a tela, e o jogo deixa de desenhar o que ela esconde.
+
+### Português e inglês com qualquer disco
+Em **Opções > Idioma**, com troca na hora. Menus, painel, pausa, nomes de missões e as mensagens de todas as 131 missões e jogos ficam em `assets/lang`; o texto do disco não é usado. As mensagens foram reescritas para este projeto tendo como referência a tradução PT-BR do jogo feita por Rafael Silva (Mistura de Bits). O build desenha nas fontes do jogo as letras que faltam ao português (ã, õ, ô). Se um disco tiver as mensagens em outra ordem, aquela missão usa o texto do próprio disco.
+
+Continuam vindo do disco, como imagem: a tela de título, os créditos de abertura e a palavra "Loading" das telas de carregamento.
+
+### Vídeos
+- Os 33 vídeos em H.264, no formato original de 320x176 a 30 quadros por segundo (antes 192x144 a 24, esticados para 4:3).
+
+### Imagem e som
+- Menus e título em 640x480, linha por linha como no PS1, com os textos nítidos.
+- Frestas entre peças da pista, das calçadas e das paredes fechadas no RSP.
+- Som do menu com cerca de 47 ms de atraso (era de 230 ms no início do trabalho).
+- Logo da libdragon na abertura.
+
+### Desempenho
+Medido no ares-64, nas mesmas três rotas de 30 s, em milissegundos por quadro (33,3 = 30 quadros por segundo). O ritmo livre (`FRAME_PACE=0`) passa a ser o padrão; a lógica do jogo dá 30 passos por segundo, como no original.
+
+| Rota | Modo PS1 | Modo N64 sem neblina | Modo N64 |
+|---|---|---|---|
+| Chicago, dia | 33,5 | 34,4 | 33,5 |
+| Chicago, noite | 34,5 | 36,0 | 34,0 |
+| Havana | 36,5 | 42,5 | 36,4 |
+
+### ROM limpa
+Sem contador de quadros e sem telemetria: os relatórios de medição saem na compilação (`port/n64/d2_nolog.h`). Para medir, `-DD2_FPS` liga o contador e `D2_LOG=1` liga os relatórios.
+
+---
+
 ## Visão Geral e Estado Atual
 
 ### O Que Funciona
 - **Lógica e Física do Jogo**: Simulação completa dos veículos, tráfego urbano, inteligência artificial da polícia e colisões 3D fielmente adaptadas.
-- **Exploração e Modo Praticar**: Navegação livre pela cidade de Chicago com renderização de edifícios, malha viária, cruzamentos e sinalização.
+- **Cidades**: Chicago, Havana, Las Vegas e Rio de Janeiro na mesma ROM; as duas últimas são liberadas ao avançar na história, como no original.
 - **Renderizador nativo CPU + RSP + RDP**:
   - **Edifícios e Cenário Urbano**: Projetados no RSP (`rsp_d2vp.S`), com o cache de vértices por modelo na CPU (`d2_vtxcache.cpp`) para o que fica fora dele, e enviados ao RDP por um microcódigo RSP próprio (`rsp_d2gpu.S`), mantendo a ordem da Ordering Table (OT) do PS1. O caminho Tiny3D (`d2_t3d_world.cpp`) continua no código como experimento opcional (`D2_T3D_WORLD=1`), desligado por padrão.
   - **Malha Viária e Pistas**: Renderizadas diretamente no RDP com correção de perspectiva de quads, eliminando distorções de mapeamento afim.
   - **Veículos, Sprites e HUD**: Projetados na CPU VR4300 com comandos diretos ao RDP (`psyx_rdp.cpp`).
 - **Subdivisão e Clipping**: Projeção com clipping de planos próximos e subdivisão adaptativa de polígonos para contornar limitações de precisão de ponto fixo.
 - **Áudio e Efeitos Sonoros**: Motor de som VADPCM reproduzindo efeitos sonoros (SFX), música do jogo em tempo real e faixas de fala XA convertidas em formato WAV64.
-- **Vídeos e Cinemáticas (FMV)**: Suporte à reprodução de vídeos em formato MPEG-1/WAV64 através de streaming de cartucho.
+- **Vídeos e Cinemáticas (FMV)**: 33 vídeos em H.264 com áudio WAV64, lidos direto do cartucho.
 
 ### Limitações Conhecidas
 - **Pendências de áudio (SPU)**: o SPU do PS1 é uma fachada sobre o mixer da libdragon. Envelope ADSR e reverb são ignorados, o volume mestre é fixo (`0.22`) e o som não é bit a bit o do PS1. Implementar ADSR por voz e reverb real fica como pendência.
 - **Pendências de nativização (auditadas em 22/12/2026)**: o GTE ainda existe como modelo de operações em software (`d2x_rtps/rtpt/nclip/avsz`, divisão UNR) sobre o estado `d2xf`; os pacotes de GPU do PS1 (~200 por quadro) e a OT por baldes seguem como estrutura de ordenação; a VRAM do PS1 segue como imagem de 1 MB. Ver "Nativo vs. camada de PS1".
 - **Expansion Pak Obrigatório**: A memória padrão de 4 MB do console é insuficiente; o jogo exige a expansão de 8 MB RDRAM.
 - **Taxa de Quadros em Cenas Complexas**: Dependendo da densidade poligonal de prédios e do número de viaturas em perseguição, quedas de framerate podem ocorrer. Otimizações de pipeline continuam em desenvolvimento ativo.
-- **Suporte Multicidades**: O build padrão embute a cidade de Chicago para garantir estabilidade e tempos ágeis de compilação. As cidades de Havana, Rio de Janeiro e Las Vegas requerem ativação seletiva através de sinalizadores do Makefile.
-- **Teto do hardware**: A RAM está no limite (cerca de 10 KB livres em jogo), por isso os menus continuam em 320x240; o modo 512x480 existe como experimento (`-DD2_HIRES_FE`), mas não cabe na memória.
+- **Tamanho da ROM**: as quatro cidades, as falas e os 33 vídeos ocupam quase todos os 64 MB do cartucho. `CITIES` e `FMV_IDS` no Makefile montam uma ROM menor.
+- **Idioma e modo gráfico**: voltam ao padrão (Português, PS1) ao ligar o console, a menos que as opções sejam salvas e carregadas em **Salvar config. / Carregar config.**
 
 ### Atualizações Recentes (dezembro de 2026)
 - **Correção: demo de espera do menu travava em "Please wait..." para sempre (achado no boot da ROM normal, abertura -> menu -> 36 s parado)**: depois de 1800 VSyncs sem tocar no controle o menu inicia o replay `REPLAYS\ATTRACT.4xx`; esses arquivos são replays em little-endian (como as cutscenes) e `LoadAttractReplay` comparava o `magic` sem trocar os bytes, então devolvia 0 e `State_GameStart` repetia `SetPleaseWait` (limpa a VRAM a cada passada, ~14x/s) sem nunca sair. Agora `LoadAttractReplay` converte o bloco com a mesma rotina das cutscenes (`d2_swap_cutscene_blob`) e, se ainda falhar, volta ao menu em vez de travar. Medido no ares-64 com a ROM normal (`D2_LOG=1`): abertura inteira -> menu -> demo de espera jogando (Chicago, 18-20 fps) -> volta ao menu -> Start entra no jogo. Bug do port (dado de PS1 sem troca de endianness), não regressão de nativização.
@@ -121,7 +159,7 @@ bash build.sh D2_EXTRA="-DD2_DPC_HUD=1"
 (no Windows: `build_d2.ps1 -Extra '-DD2_DPC_HUD=1'`)
 
 ### Atualizações Recentes (novembro de 2026)
-- **Ritmo de quadros estável**: O jogo trava em no máximo 20 FPS por padrão (`FRAME_PACE=3`, intervalo mínimo de 3 VBlanks), com menos oscilação entre quadros. `FRAME_PACE=0` libera o ritmo.
+- **Ritmo de quadros estável**: O jogo trava em no máximo 20 FPS por padrão (`FRAME_PACE=3`, intervalo mínimo de 3 VBlanks), com menos oscilação entre quadros. `FRAME_PACE=0` libera o ritmo (padrão desde a 1.0.0).
 - **Otimizações de CPU/RSP**: Paletas validadas por célula de VRAM, spool de fase fatiado entre quadros, leitura de LEVPACK por DMA, microcódigo RSP fatorado (mais IMEM livre) e POLY_FT3 transformado no RSP.
 - **Distância de desenho equilibrada** (`DIST_BAL=1`, padrão): prédios visíveis até 16.000 unidades e decididos pela célula inteira (nada de prédio aparecendo pela metade), mobília de rua (postes, árvores, objetos quebráveis) até 7.000, modelo simplificado do prédio a partir de 6.000 e detalhe completo de perto. O chão a pé não é afetado. `DIST_BAL=0` volta às distâncias originais.
 - **Correção de texturas embaralhadas**: Prédios que ficavam com textura trocada depois de muito tempo na mesma fase (validação de paleta usava a posição errada).
@@ -301,6 +339,7 @@ O esquema de controles do Nintendo 64 foi desenhado para proporcionar a mesma re
 - **[PsyCross Team](https://github.com/OpenDriver2/PsyCross)**: Camada de emulação/compatibilidade das APIs do PlayStation 1.
 - **[libdragon Team](https://github.com/DragonMinded/libdragon)**: SDK moderno e de código aberto para o console Nintendo 64.
 - **[Tiny3D](https://github.com/sp1180/tiny3d)**: Biblioteca de renderização 3D de alta performance para libdragon.
+- **Rafael Silva (Mistura de Bits)**: tradução do jogo para português do Brasil, referência dos textos em português deste port.
 - **Reflections Interactive & Ubisoft**: Desenvolvedores e detentores dos direitos intelectuais do título clássico Driver 2.
 
 ---
@@ -318,6 +357,7 @@ The game's original C/C++ logic runs natively on the N64's MIPS VR4300 processor
 
 ## Table of Contents
 
+- [Version 1.0.0](#version-100-2026-12-25)
 - [Overview & Current Status](#overview--current-status)
 - [Technical Architecture](#technical-architecture)
 - [System Requirements](#system-requirements)
@@ -330,26 +370,63 @@ The game's original C/C++ logic runs natively on the N64's MIPS VR4300 processor
 
 ---
 
+## Version 1.0.0 (2026-12-25)
+
+First complete release: from the boot logo to all four cities, with two graphics modes and two languages.
+
+### Two graphics modes
+Under **Options > Gameplay > Graphics**, in the same ROM:
+- **PS1**: faithful to the original, with PlayStation texture mapping and draw order.
+- **N64**: perspective correction on all scenery and cars, z-buffer and **hardware fog**. The fog colour comes from the sky of each city and time of day, and it rises slightly above the horizon so buildings fade into the sky. Fog is computed on the RSP and blended by the RDP in one cycle, without reading the framebuffer, and the game stops drawing what it hides.
+
+### Portuguese and English with any disc
+Under **Options > Language**, switched on the fly. Menus, HUD, pause screen, mission names and the messages of all 131 missions and games live in `assets/lang`; the text on the disc is not used. The messages were rewritten for this project using the Brazilian Portuguese fan translation by Rafael Silva (Mistura de Bits) as reference. The build draws the letters Portuguese needs (ã, õ, ô) into the game fonts. If a disc has its messages in a different order, that mission falls back to the disc text.
+
+Still taken from the disc, as pictures: the title screen, the opening credits and the word "Loading" on the loading screens.
+
+### Videos
+- All 33 videos in H.264, in the original 320x176 format at 30 frames per second (previously 192x144 at 24, stretched to 4:3).
+
+### Picture and sound
+- Menus and title in 640x480, line by line as on the PS1, with sharp text.
+- Gaps between road, sidewalk and wall pieces closed on the RSP.
+- Menu sound latency of about 47 ms (it was 230 ms when this work started).
+- libdragon logo at boot.
+
+### Performance
+Measured on ares-64 over the same three 30 s routes, in milliseconds per frame (33.3 = 30 frames per second). Free pacing (`FRAME_PACE=0`) is now the default; game logic runs 30 steps per second, as in the original.
+
+| Route | PS1 mode | N64 mode without fog | N64 mode |
+|---|---|---|---|
+| Chicago, day | 33.5 | 34.4 | 33.5 |
+| Chicago, night | 34.5 | 36.0 | 34.0 |
+| Havana | 36.5 | 42.5 | 36.4 |
+
+### Clean ROM
+No frame counter and no telemetry: measurement reports are removed at compile time (`port/n64/d2_nolog.h`). To measure, `-DD2_FPS` enables the counter and `D2_LOG=1` enables the reports.
+
+---
+
 ## Overview & Current Status
 
 ### What Works
 - **Game Engine & Vehicle Physics**: Full vehicle simulation, tire traction, city traffic, police AI pursuit logic, and 3D collision systems.
-- **Free-Roam & Practice Mode**: Exploration of the Chicago city map with full building geometry, roads, intersections, and street props.
+- **Cities**: Chicago, Havana, Las Vegas and Rio de Janeiro in the same ROM; the last two unlock as the story advances, as in the original.
 - **Native CPU + RSP + RDP Rendering**:
   - **Buildings & Urban Scenery**: Projected on the RSP (`rsp_d2vp.S`), with the per-model CPU vertex cache (`d2_vtxcache.cpp`) for everything else, and sent to the RDP through a custom RSP microcode (`rsp_d2gpu.S`), keeping the PS1 Ordering Table (OT) order. The Tiny3D path (`d2_t3d_world.cpp`) remains as an optional experiment (`D2_T3D_WORLD=1`), off by default.
   - **Roads & Ground Planes**: Rendered directly through RDP commands with perspective-correct quads, eliminating affine texture warping.
   - **Vehicles, Dynamic Props & HUD**: Projected on the VR4300 CPU and dispatched directly to RDPQ display lists (`psyx_rdp.cpp`).
 - **Clipping & Adaptive Subdivision**: Near-plane polygon clipping and adaptive subdivision to eliminate fixed-point coordinate overflow artifacts.
 - **Audio & Sound Effects**: VADPCM sound synthesis for sound effects (SFX), background music, and converted XA spoken mission dialogue via WAV64 streams.
-- **FMV Video Playback**: Support for MPEG-1/WAV64 cutscene video playback streamed directly from cartridge space.
+- **FMV Video Playback**: 33 H.264 videos with WAV64 audio, streamed directly from the cartridge.
 
 ### Known Limitations
 - **Audio backlog (SPU)**: the PS1 SPU is a facade over libdragon's mixer. ADSR envelopes and reverb are ignored, the master volume is fixed (`0.22`) and the sound is not bit-exact with the PS1. Per-voice ADSR and real reverb remain backlog.
 - **Nativization backlog (audited 2026-12-22)**: the GTE still exists as a software operation model (`d2x_rtps/rtpt/nclip/avsz`, UNR division) over the `d2xf` state; PS1 GPU packets (~200 per frame) and the bucket OT remain as the ordering structure; the PS1 VRAM remains a 1 MB image. See "Native vs. PS1 layer".
 - **Expansion Pak Required**: The console's base 4 MB memory is insufficient; the port requires the 8 MB RDRAM expansion.
 - **Framerate in Dense Scenes**: In scenes with complex building clusters and multiple police cars in pursuit, framerate drops may occur. Profiling and microcode optimization remain ongoing.
-- **Multi-City Configuration**: The default build targets Chicago to maintain fast compilation and stability. Havana, Rio de Janeiro, and Las Vegas can be enabled through Makefile flags.
-- **Hardware ceiling**: RAM is at the limit (about 10 KB free in-game), so menus stay at 320x240; a 512x480 mode exists as an experiment (`-DD2_HIRES_FE`) but does not fit in memory.
+- **ROM size**: the four cities, speech and all 33 videos fill nearly all of the 64 MB cartridge. `CITIES` and `FMV_IDS` in the Makefile build a smaller ROM.
+- **Language and graphics mode**: both return to the defaults (Portuguese, PS1) at power-on unless the options are saved and loaded with **Save Config / Load Config**.
 
 ### Recent Updates (December 2026)
 - **Fix: the menu idle demo hung forever on "Please wait..." (found booting the normal ROM: intro -> menu -> 36 s idle)**: after 1800 VSyncs without input the menu starts the `REPLAYS\ATTRACT.4xx` replay; those files are little-endian replays (like the cutscenes) and `LoadAttractReplay` compared `magic` without byte swapping, so it returned 0 and `State_GameStart` kept re-running `SetPleaseWait` (clears VRAM each pass, ~14x/s) and never left. `LoadAttractReplay` now converts the block with the cutscene routine (`d2_swap_cutscene_blob`) and, if it still fails, returns to the menu instead of hanging. Measured on ares-64 with the normal ROM (`D2_LOG=1`): full intro -> menu -> idle demo playing (Chicago, 18-20 fps) -> back to the menu -> Start enters the game. A port bug (PS1 data without endianness conversion), not a nativization regression.
@@ -423,7 +500,7 @@ bash build.sh D2_EXTRA="-DD2_DPC_HUD=1"
 (on Windows: `build_d2.ps1 -Extra '-DD2_DPC_HUD=1'`)
 
 ### Recent Updates (November 2026)
-- **Stable frame pacing**: The game is capped at 20 FPS by default (`FRAME_PACE=3`, minimum of 3 VBlanks per frame) for fewer ups and downs. `FRAME_PACE=0` uncaps it.
+- **Stable frame pacing**: The game is capped at 20 FPS by default (`FRAME_PACE=3`, minimum of 3 VBlanks per frame) for fewer ups and downs. `FRAME_PACE=0` uncaps it (default since 1.0.0).
 - **CPU/RSP optimizations**: Palettes validated per VRAM cell, level spooling sliced across frames, LEVPACK reads via DMA, factored RSP microcode (more free IMEM) and POLY_FT3 transformed on the RSP.
 - **Balanced draw distance** (`DIST_BAL=1`, default): buildings visible up to 16,000 units and decided per whole map cell (no half-drawn buildings), street furniture (lamps, trees, smashables) up to 7,000, simplified building model from 6,000 and full detail up close. Ground on foot is unaffected. `DIST_BAL=0` restores the original distances.
 - **Garbled texture fix**: Buildings that ended up with swapped textures after a long time in the same level (palette validation used the wrong position).
@@ -603,6 +680,7 @@ The Nintendo 64 controller layout maps closely to the classic Driver 2 controls:
 - **[PsyCross Team](https://github.com/OpenDriver2/PsyCross)**: Cross-platform implementation of PlayStation 1 system APIs.
 - **[libdragon Team](https://github.com/DragonMinded/libdragon)**: Modern open-source software development kit for Nintendo 64.
 - **[Tiny3D](https://github.com/sp1180/tiny3d)**: High-performance 3D rasterization library for libdragon.
+- **Rafael Silva (Mistura de Bits)**: Brazilian Portuguese translation of the game, used as reference for the Portuguese texts in this port.
 - **Reflections Interactive & Ubisoft**: Original game designers, programmers, and copyright holders of Driver 2.
 
 

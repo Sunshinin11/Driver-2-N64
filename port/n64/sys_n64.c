@@ -82,6 +82,9 @@ static void spool_note(int done)
     s_spConv0 = d2_vram_conv_ticks;
 #endif
     if (dt > s_sp.maxTicks) s_sp.maxTicks = dt;
+#ifdef D2_QUIET
+    return;
+#endif
     if (vbl_count - s_sp.lastVbl < 600) return;     // uma linha a cada ~300 quadros a 30 FPS
     debugf("[spool] itens=%d chamadas=%d fatias=%d max_ticks=%lu drenos=%d conv_no_max=%lu max_conv=%lu\n",
            s_sp.items, s_sp.calls, s_sp.slices, (unsigned long)s_sp.maxTicks, s_sp.drains, (unsigned long)s_sp.convAtMax, (unsigned long)s_sp.maxConv);

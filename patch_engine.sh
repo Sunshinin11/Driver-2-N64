@@ -24,3 +24,4 @@ python3 tools/patch_perf.py
 
 # textos, som do menu e opcao Graficos (PS1 / N64)
 python3 tools/patch_menu.py
+python3 tools/patch_lang.py

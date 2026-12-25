@@ -1,0 +1,131 @@
+# Textos dos menus nos dois idiomas: tela botao|portugues|english (reescritos para este projeto; referencia: traducao PT-BR de Rafael Silva, Mistura de Bits)
+0 0|Disfarçado|Undercover
+0 1|Dar uma volta|Take a Ride
+0 2|Jogos de direção|Driving Games
+0 3|Multijogador|Multiplayer
+0 4|Opções|Options
+0 5|Replays|Replays
+1 0|Chicago|Chicago
+1 1|Havana|Havana
+1 2|Las Vegas|Las Vegas
+1 3|Rio de Janeiro|Rio de Janeiro
+2 0|Novo jogo|New Game
+2 1|Carregar jogo|Load Game
+2 2|Repetir missão|Replay Mission
+2 3|Ver as cenas|View Cutscenes
+3 0|Dia|Day
+3 1|Noite|Night
+4 0|Carregar replay|Load Replay
+4 1|Perseguição 1|View Chase 1
+4 2|Perseguição 2|View Chase 2
+4 3|Perseguição 3|View Chase 3
+4 4|Perseguição 4|View Chase 4
+5 0|Perseguição rápida|Quick Chase
+5 1|Fuga rápida|Quick Getaway
+5 2|Corrida de portões|Gate Race
+5 3|Pioneiro|Trailblazer
+5 4|Pontos de controle|Checkpoint
+5 5|Sobrevivência|Survival
+6 0|Dar uma volta|Take a Ride
+6 1|Polícia e ladrão|Cops and Robbers
+6 2|Pontos de controle|Checkpoint
+6 3|Pegue a bandeira|Capture the Flag
+7 0|Jogo 1|Game 1
+7 1|Jogo 2|Game 2
+8 0|Dia|Day
+8 1|Noite|Night
+9 0|Chicago|Chicago
+9 1|Havana|Havana
+9 2|Las Vegas|Las Vegas
+9 3|Rio de Janeiro|Rio de Janeiro
+10 0|Não disponível|Not Available
+11 0|Chicago|Chicago
+11 1|Havana|Havana
+11 2|Las Vegas|Las Vegas
+11 3|Rio de Janeiro|Rio de Janeiro
+12 0|Aceitar|Accept
+12 1|Use os direcionais|Use the directional
+12 2|para mover a tela|pad to move the screen
+13 0|Som|Sound
+13 1|Jogabilidade|Gameplay
+13 2|Recordes|High Scores
+13 3|Centralizar a tela|Centre Screen
+13 4|Salvar config.|Save Config
+13 5|Carregar config.|Load Config
+14 0|Anterior|Previous
+14 1|Selecionar|Select
+14 2|Próximo|Next
+14 3|Escolha um carro|Choose a Car
+15 0|Dificuldade da polícia|Police Difficulty
+15 1|Legendas|Subtitles
+15 2|Vibração|Vibration
+15 3|Controle|Controller
+15 4|Segredos|Secrets
+16 0|Fácil|Easy
+16 1|Médio|Medium
+16 2|Difícil|Hard
+17 0|Ligado|On
+17 1|Desligado|Off
+18 0|Chicago|Chicago
+18 1|Havana|Havana
+18 2|Las Vegas|Las Vegas
+18 3|Rio de Janeiro|Rio de Janeiro
+19 0|Anterior|Previous
+19 1|Dica da vigilância|Surveillance Tip
+19 2|Teste automático|Autotest
+19 3|Teste automático|Autotest
+19 4|Lenny é capturado|Lenny Gets Caught
+19 5|Próximo|Next
+20 0|Chicago|Chicago
+20 1|Havana|Havana
+20 2|Las Vegas|Las Vegas
+20 3|Rio de Janeiro|Rio de Janeiro
+21 0|Chicago|Chicago
+21 1|Havana|Havana
+21 2|Las Vegas|Las Vegas
+21 3|Rio de Janeiro|Rio de Janeiro
+21 4|Versão do diretor|Director's Cut
+22 0|Anterior|Previous
+22 1|Selecionar|Select
+22 2|Próximo|Next
+22 3|Escolha um filme|Choose a Movie
+23 0|Efeitos sonoros|Sound Effects
+23 1|Música|Music
+23 2|Ajustar volume|Set Volume
+23 3|Aceitar|Accept
+24 0|Anterior|Previous
+24 1|Próximo|Next
+25 0|Um jogador|One Player
+25 1|Multijogador|Multiplayer
+26 0|Fuga rápida|Quick Getaway
+26 1|Corrida de portões|Gate Race
+26 2|Pioneiro|Trailblazer
+26 3|Pontos de controle|Checkpoint
+26 4|Sobrevivência|Survival
+27 0|Ligado|On
+27 1|Desligado|Off
+28 0|Teste automático|Autotest
+29 0|Serra|Mountain Pass
+29 1|Autódromo|Race Track
+29 2|Invencibilidade|Invincibility
+29 3|Imunidade|Immunity
+30 0|Ligado|On
+30 1|Desligado|Off
+31 0|Ligado|On
+31 1|Desligado|Off
+32 0|Dia|Day
+32 1|Noite|Night
+33 0|Um jogador|One Player
+33 1|Multijogador|Multiplayer
+34 0|Chicago|Chicago
+34 1|Havana|Havana
+34 2|Las Vegas|Las Vegas
+34 3|Rio de Janeiro|Rio de Janeiro
+35 0|River North|River North
+35 1|Cabrini Green|Cabrini Green
+36 0|Praça da Revolução|Plaza de la Revolucion
+36 1|Havana Velha|Old Havana
+37 0|Downtown|Downtown
+37 1|The Lakes|The Lakes
+38 0|Centro|Centro
+38 1|Flamengo|Flamengo

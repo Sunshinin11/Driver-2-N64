@@ -57,6 +57,6 @@ extern "C" int d2_run_game(void)
 #if defined(D2_TEST_MISSION) || defined(D2_NOFMV)
     gNoFMV = 1;            // teste de cidades: sem videos
 #endif
-    gUserLanguage = 0;     // ingles (traducao PT-BR fica para o fim)
+    gUserLanguage = 5;     // portugues (dr2locale.c: d2_lang); a tela Idioma troca para ingles
     return redriver2_main(1, argv);
 }

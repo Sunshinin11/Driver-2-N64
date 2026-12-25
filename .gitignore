@@ -70,6 +70,7 @@ dump/
 dumps/
 /assets/*
 !/assets/intro/
+!/assets/lang/
 extracted/
 *.part1
 *.part2

@@ -68,8 +68,8 @@ D2_OPT += -DD2_T3D_WORLD=0
 endif
 
 D2_OPT += -DD2_VADPCM=1
-# ritmo de apresentacao: 3 = padrao (intervalo minimo de 3 VBlanks: no maximo 20 FPS, sem oscilar), 0 = livre, 1 = adaptativo, 2..5 = intervalo minimo fixo em VBlanks
-FRAME_PACE ?= 3
+# ritmo de apresentacao: 0 = livre (padrao), 3 = intervalo minimo de 3 VBlanks (no maximo 20 FPS, sem oscilar), 1 = adaptativo, 2..5 = intervalo minimo fixo em VBlanks
+FRAME_PACE ?= 0
 D2_OPT += -DD2_FRAME_PACE=$(FRAME_PACE)
 # log/telemetria por ISViewer/USB: 0 na ROM de jogar (no flashcart sem PC o USB trava o jogo), 1 para medir
 D2_LOG ?= 0
@@ -130,12 +130,12 @@ $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(PSYX_CPP)): $(OBJ_DIR)/%.o: %.cpp
 $(OBJ_DIR)/port/n64/%.o: port/n64/%.c
 	@mkdir -p $(dir $@)
 	@echo "    [CC]  $<"
-	$(N64_CC) $(N64_CFLAGS) $(D2_DEFS) -std=gnu11 -MMD -MP -c $< -o $@
+	$(N64_CC) $(N64_CFLAGS) $(D2_DEFS) -std=gnu11 -include port/n64/d2_nolog.h -MMD -MP -c $< -o $@
 
 $(OBJ_DIR)/port/n64/%.o: port/n64/%.cpp
 	@mkdir -p $(dir $@)
 	@echo "    [CXX] $<"
-	$(N64_CXX) $(N64_CXXFLAGS) $(D2_EXTRA) $(HOT_CXX) -std=gnu++14 -fpermissive -w -fno-exceptions -fno-rtti $(D2_DEFS) $(D2_INC) -I$(SRC)/PsyCross/src -include port/compat/d2_n64_compat.h -include stdarg.h -MMD -MP -c $< -o $@
+	$(N64_CXX) $(N64_CXXFLAGS) $(D2_EXTRA) $(HOT_CXX) -std=gnu++14 -fpermissive -w -fno-exceptions -fno-rtti $(D2_DEFS) $(D2_INC) -I$(SRC)/PsyCross/src -include port/n64/d2_nolog.h -include port/compat/d2_n64_compat.h -include stdarg.h -MMD -MP -c $< -o $@
 
 # DragonFS: arquivos do jogo extraidos do seu CD1 (nao entram no git). CITIES = cidades na ROM (CHICAGO,HAVANA,RIO,VEGAS).
 CD1     ?= $(or $(wildcard data/Driver2CD1.bin),$(wildcard data/install/Driver2CD1.bin),../ReDriver 2/data/install/Driver2CD1.bin)
@@ -167,6 +167,8 @@ $(BUILD_DIR)/d2_n64.dfs: stage-data $(if $(findstring D2_STATE_HASH,$(D2_EXTRA))
 ifneq ($(strip $(MEDIA_ARGS)),)
 	@python3 tools/extract_cd.py --cd1 "$(CD1)" --out "$(FS_DIR)" --media-only $(MEDIA_ARGS)
 endif
+	@echo "    [LANG] portugues e ingles (assets/lang)"
+	@python3 tools/build_lang.py $(FS_STAGE)/DRIVER2
 	@echo "    [LEVPACK] $(FS_STAGE)/DRIVER2/LEVPACK.BIN"
 	@python3 tools/pack_levels.py $(FS_STAGE)/DRIVER2 $(FS_STAGE)/DRIVER2/LEVPACK.BIN --remove
 	@if echo '$(D2_EXTRA)' | grep -q D2_STATE_HASH; then python3 tools/state_ranges.py $(BUILD_DIR)/d2_n64.map $(FS_STAGE)/statehash.bin; else rm -f $(FS_STAGE)/statehash.bin; fi

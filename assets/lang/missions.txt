@@ -1,0 +1,310 @@
+# Mensagens das missoes nos dois idiomas (reescritos para este projeto; referencia: traducao PT-BR de Rafael Silva, Mistura de Bits).
+# T numero|portugues|english      M missao assinatura posicao=numero ...
+# assinatura = posicoes das mensagens fixas no cabecalho da missao: se o disco for diferente, a missao fica com o texto do disco.
+T 1|Você destruiu o carro.|You wrecked the car.
+T 2|A testemunha fugiu.|The witness got away.
+T 3|Você se afogou.|You drowned.
+T 4|Muito bem, a testemunha não escapou.|Well done, the witness didn't escape.
+T 5|Pegue um carro.|Get a car.
+T 6|Vá até o Jones.|Go to Jones.
+T 7|Entre no carro.|Get in the car.
+T 8|O tempo acabou.|Out of time.
+T 9|Muito bem, mas ele fugiu para o trem.|Well done, but he got on the train.
+T 10|Fique no sedã.|Stay in the sedan.
+T 11|Você deixou ele fugir.|You let him get away.
+T 12|Você o perdeu.|You lost him.
+T 13|Muito bem, você conseguiu.|Well done, you made it.
+T 14|Não perca a testemunha, fique perto do trem.|Don't lose the witness, stay close to the train.
+T 15|Saia e corra para a plataforma.|Get out and run to the platform.
+T 16|Muito bem.|Well done.
+T 17|A testemunha disse que o brasileiro tem algo quente. Siga-o.|The witness says the Brazilian has something hot. Tail him.
+T 18|Você está perto demais.|You are too close.
+T 19|Ele viu você.|He spotted you.
+T 20|Você está perdendo ele.|You are losing him.
+T 21|Falhou, você o perdeu de vista.|Failed, you lost sight of him.
+T 22|Vá para casa sem ser seguido.|Get home without being followed.
+T 23|Despiste-os.|Lose them.
+T 24|Muito bem, você ficou na cola dele.|Well done, you stayed on his tail.
+T 25|Siga o intruso.|Follow the intruder.
+T 26|Você o perdeu de vista.|You lost sight of him.
+T 27|Você conseguiu escapar.|You escaped.
+T 28|Fuja do complexo.|Escape from the compound.
+T 29|Este caminho está bloqueado, tente outro.|This way is blocked, try another.
+T 30|Falhou, você foi lento demais.|Failed, you were too slow.
+T 31|Muito bem, você alcançou o trem.|Well done, you made it to the train.
+T 32|Não deixe o Jones para trás.|You can't leave Jones behind.
+T 33|Vá para o trem.|Get to the train.
+T 34|Seu carro foi destruído.|Your car is wrecked.
+T 35|Fique no carro, você está seguindo alguém.|Stay in the car, you are tailing someone.
+T 36|Siga o brasileiro tatuado.|Follow the tattooed Brazilian.
+T 37|Falhou, ele viu você.|Failed, he spotted you.
+T 38|Muito bem, a munição estará segura aqui.|Well done, the ammo will be safe here.
+T 39|Você precisa esconder esse caminhão.|You need to hide that truck.
+T 40|Você está sendo seguido.|You are being followed.
+T 41|Roube o caminhão de Vasquez, cuidado com a escolta.|Steal Vasquez's truck, watch out for the escort.
+T 42|O motorista resistiu. Entre logo.|The driver put up a fight. Get in, quick.
+T 43|Falhou, você o perdeu.|Failed, you lost him.
+T 44|Leve a munição para o esconderijo.|Take the ammo to the hideout.
+T 45|Abra o portão e entre com o caminhão.|Open the gate and drive the truck in.
+T 46|Entre com a van.|Drive the van in.
+T 47|Marcado.|Tagged.
+T 48|Feche o portão.|Close the gate.
+T 49|O veículo foi destruído.|The vehicle is wrecked.
+T 50|Muito bem, isso deve impedir Vasquez de explodir coisas.|Well done, that should stop Vasquez blowing things up.
+T 51|Leve este caminhão para o esconderijo.|Take this truck to the hideout.
+T 52|Pare o caminhão de explosivos.|Stop the truck full of explosives.
+T 53|Vá para o esconderijo. Cuidado com os explosivos.|Get to the hideout. Careful with the explosives.
+T 54|Abra o esconderijo e entre com o caminhão.|Open the hideout and drive the truck in.
+T 55|Muito bem, você encontrou o arquivo.|Well done, you found the file.
+T 56|Pare os carros e encontre o arquivo.|Stop the cars and find the file.
+T 57|Reviste o carro.|Search the car.
+T 58|Você o perdeu. Missão fracassada.|You lost him. Mission failed.
+T 59|Não tem nada aqui, pare o próximo carro.|Nothing here, stop the next car.
+T 60|Nada ainda, pare o próximo carro.|Still nothing, stop the next car.
+T 61|Tente o último carro.|Try the last car.
+T 62|Muito bem, você os despistou.|Well done, you lost them.
+T 63|Fuja da polícia e tente chegar à balsa.|Escape the cops and try to reach the ferry.
+T 64|Depressa, a balsa vai partir.|Hurry, the ferry is leaving.
+T 65|Salte para alcançar a balsa.|Jump to reach the ferry.
+T 66|Falhou, tarde demais.|Failed, too late.
+T 67|Muito bem, mas o Rosanna Soto já zarpou.|Well done, but the Rosanna Soto has already sailed.
+T 68|Vá para o estaleiro e siga a pista do Rosanna Soto.|Go to the dockyard and follow up the Rosanna Soto clue.
+T 69|Tarde demais, Jericho já foi embora.|Too late, Jericho is gone.
+T 70|Muito bem, Jericho ainda está lá dentro.|Well done, Jericho is still inside.
+T 71|Vá para onde o Jones está.|Go to where Jones is.
+T 72|Entre no carro do Jones.|Get in Jones's car.
+T 73|Fique no carro, você está em perseguição.|Stay in the car, you are in pursuit.
+T 74|Siga Jericho, não o perca e não seja visto.|Tail Jericho, don't lose him and don't be seen.
+T 75|Muito bem, você o pegou.|Well done, you got him.
+T 76|Não saia, você está em perseguição.|Don't get out, you are in pursuit.
+T 77|Pare Jericho.|Stop Jericho.
+T 78|Entre no carro de Jericho.|Get in Jericho's car.
+T 79|Fuja dos brasileiros.|Escape the Brazilians.
+T 80|Saia daí.|Get out of there.
+T 81|Abra o portão e leve Jericho para dentro.|Open the gate and take Jericho inside.
+T 82|Você está sendo perseguido.|You are being chased.
+T 83|Muito bem, você chegou ao esconderijo.|Well done, you reached the safe house.
+T 84|Troque de carro e saia daí.|Switch cars and get out of there.
+T 85|Não abandone a gangue de Caine.|Don't leave Caine's gang behind.
+T 86|Você trabalha para Caine agora. Vá ao cassino e busque a gangue dele.|You work for Caine now. Go to the casino and pick up his gang.
+T 87|Leve a gangue de Caine para o esconderijo.|Take Caine's gang to the safe house.
+T 88|Entre pelo portão.|Drive in through the gate.
+T 89|Falhou.|Failed.
+T 90|Muito bem, você recuperou o carro.|Well done, you recovered the car.
+T 91|Dirija.|Drive.
+T 92|Vá até a ponte e recupere o carro, rápido.|Get to the bridge and recover the car, fast.
+T 93|Muito bem, o cassino de Vasquez ficou em pedaços.|Well done, Vasquez's casino is in pieces.
+T 94|Leve esse carro de volta para Vasquez.|Drive this car back to Vasquez.
+T 95|Saia do carro e vá para o beco.|Get out of the car and go to the alley.
+T 96|Volte para o esconderijo.|Get back to the safe house.
+T 97|Vá ao banco e busque a gangue de Caine.|Go to the bank and pick up Caine's gang.
+T 98|Vá para o esconderijo.|Go to the safe house.
+T 99|Muito bem, os homens de Caine cuidam do resto.|Well done, Caine's men will handle the rest.
+T 100|Não abandone o motorista de Caine.|Don't leave Caine's driver behind.
+T 101|Roube a ambulância e resgate o motorista de Caine.|Steal the ambulance and rescue Caine's driver.
+T 102|Entre na ambulância.|Get in the ambulance.
+T 103|Leve-o para o esconderijo.|Take him to the safe house.
+T 104|Leve o Jones ao aeroporto.|Take Jones to the airport.
+T 105|Muito bem, você pegou as chaves.|Well done, you got the keys.
+T 106|Encontre o carro e pegue as chaves.|Find the car and get the keys.
+T 107|Entre e pegue as chaves.|Get in and grab the keys.
+T 108|Muito bem, você pegou os explosivos.|Well done, you got the explosives.
+T 109|Chegue ao estacionamento sem ser seguido.|Reach the car park without being followed.
+T 110|Falhou, você não se afastou o suficiente.|Failed, you didn't get far enough away.
+T 111|Muito bem, você destruiu os suprimentos de Vasquez.|Well done, you destroyed Vasquez's supplies.
+T 112|Despiste a polícia e vá para a base de Vasquez.|Lose the cops and get to Vasquez's base.
+T 113|Entre, plante o C4 e se afaste.|Go in, plant the C4 and get clear.
+T 114|Faltam 2.|2 to go.
+T 115|Falta 1.|1 to go.
+T 116|Roube o ônibus reforçado.|Steal the armored bus.
+T 117|Saia do carro e roube o ônibus.|Get out of the car and steal the bus.
+T 118|Agora destrua os carros de Vasquez.|Now go and crush Vasquez's cars.
+T 119|Saia daí e volte para o esconderijo.|Get out of there, back to your hideout.
+T 120|Você precisa deste carro, não o abandone.|You need this car, don't leave it.
+T 121|Vá à delegacia e roube a viatura.|Go to the police station and steal the cop car.
+T 122|Saia e abra a porta.|Get out and open the door.
+T 123|Volte para o esconderijo.|Get back to the hideout.
+T 124|Muito bem, você escapou.|Well done, you got away.
+T 125|Vasquez espera pela limusine, não a abandone.|Vasquez is expecting the limo, don't leave it.
+T 126|Pare a limusine antes de perdê-la.|Stop the limo before you lose it.
+T 127|Falhou, você a perdeu.|Failed, you lost it.
+T 128|Agora vá à mansão e pegue o dinheiro.|Now go to the mansion and get the money.
+T 129|Já era, você o perdeu.|It's over, you lost him.
+T 130|Você fracassou.|You failed.
+T 131|Muito bem, você parou o atirador.|Well done, you stopped the gunman.
+T 132|Persiga o sedã e destrua-o.|Chase the sedan and wreck it.
+T 133|Falhou, você deixou ele fugir.|Failed, you let him get away.
+T 134|Tarde demais.|Too late.
+T 135|Você falhou.|You failed.
+T 136|Muito bem, você impediu o embarque.|Well done, you stopped the shipment.
+T 137|Vá para o porto.|Get to the harbor.
+T 138|Vá até o barco e coloque os detonadores.|Get to the boat and set the detonators.
+T 139|Rápido, o barco está se afastando.|Hurry, the boat is pulling away.
+T 140|Você conseguiu.|You made it.
+T 141|Vasquez pegou o Jones, salve-o.|Vasquez has got Jones, save him.
+T 142|Saia e corra para a cabine.|Get out and run to the cabin.
+T 143|Muito bem, você o parou.|Well done, you stopped him.
+T 144|Tire o atirador da estrada.|Run the gunman off the road.
+T 145|Você precisa do carro, não o abandone.|You need the car, don't leave it.
+T 146|Vá até Jericho.|Get to Jericho.
+T 147|Lenny está fugindo de helicóptero, mexa-se.|Lenny is escaping by helicopter, move it.
+T 148|Falhou, Lenny escapou.|Failed, Lenny escaped.
+T 149|Siga o helicóptero e não o perca de vista.|Follow the helicopter and keep it in sight.
+T 150|Você perdeu o helicóptero de vista.|You lost sight of the helicopter.
+T 151|O helicóptero está caindo.|The helicopter is going down.
+T 152|Muito bem. Missão cumprida.|Well done. Mission complete.
+T 153|Área secreta liberada.|Secret area unlocked.
+T 154|Carro secreto liberado.|Secret car unlocked.
+T 155|Pegue a bandeira.|Get the flag.
+T 156|Trapaça liberada.|Cheat unlocked.
+T 157|Jogo secreto liberado.|Secret game unlocked.
+T 158|Como é que você veio parar aqui?|How did you even get here?
+T 159|Você está em perseguição.|You are in pursuit.
+T 160|Pegue-o.|Get him.
+T 161|Acabou.|It's over.
+T 162|Vá!|Go!
+T 163|Fim.|Finished.
+T 164|Passe pelos pontos de controle.|Drive through the checkpoints.
+T 165|Ponto 1|Checkpoint 1
+T 166|Ponto 2|Checkpoint 2
+T 167|Ponto 3|Checkpoint 3
+T 168|Ponto 4|Checkpoint 4
+T 169|Pontos de controle.|Checkpoints.
+T 170|Ponto 5|Checkpoint 5
+T 171|Você perdeu.|You lose.
+T 172|Você venceu.|You win.
+T 173|Siga os cones.|Follow the cones.
+T 174|Parabéns. Missão cumprida.|Congratulations. Mission complete.
+T 175|Pode ir.|You may go.
+T 176|Siga esse cara.|Follow that guy.
+M 1 0,26,70,57,-1,-1 0=1 26=2 57=3 70=4 108=5 124=6 138=7
+M 2 0,26,51,38,-1,-1 0=1 26=8 38=3 51=9 95=10 116=11
+M 3 0,26,53,40,-1,-1 0=1 26=12 40=3 53=13 78=14 123=11 145=15
+M 4 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=17 143=18 171=19 183=20 202=21
+M 5 0,26,51,38,-1,-1 0=1 26=8 38=3 51=13 80=22 112=23
+M 6 0,26,51,38,-1,-1 0=1 26=8 38=3 51=24 83=25 103=26
+M 7 0,26,51,38,-1,74 0=1 26=8 38=3 51=27 74=28 100=29 141=13
+M 9 0,26,74,61,-1,105 0=1 26=30 61=3 74=31 105=32 128=33
+M 10 0,23,49,36,-1,80 0=34 23=8 36=3 49=24 80=35 113=36 144=18 172=37 192=20 211=21
+M 11 0,20,40,30,-1,81 0=34 20=8 30=3 40=38 81=39 117=40 137=41 197=42 240=43 261=44 303=45 344=46 362=47 369=48
+M 13 0,21,42,31,-1,234 0=49 21=8 31=3 42=50 106=51 145=52 175=42 214=43 234=53 283=54 326=40 335=48
+M 14 0,21,52,41,-1,-1 0=34 21=43 41=3 52=55 84=56 121=57 140=58 171=59 206=60 240=61
+M 15 0,23,49,36,-1,-1 0=34 23=8 36=3 49=62 76=63 119=64 149=65
+M 16 0,23,62,49,-1,-1 0=34 23=66 49=3 62=67 103=68
+M 17 0,23,80,67,-1,-1 0=34 23=69 67=3 80=70 127=71 152=72
+M 18 0,21,43,32,-1,54 0=34 21=8 32=3 43=16 54=73 96=74 140=18 167=37 195=20 214=21
+M 19 0,21,43,32,-1,65 0=34 21=8 32=3 43=75 65=76 101=77 115=78 142=43
+M 20 0,23,49,36,-1,60 0=34 23=8 36=3 49=16 60=79 82=80 92=81 134=82 150=48
+M 21 0,21,43,32,80,108 0=34 21=8 32=3 43=83 80=84 108=85 137=86 207=87 250=88 270=23
+M 22 0,24,32,24,61,95 0=34 24=89 32=90 61=84 95=91 103=92
+M 23 0,21,43,32,98,126 0=34 21=8 32=3 43=93 98=84 126=94 167=95
+M 24 0,24,50,37,74,108 0=34 24=8 37=3 50=13 74=84 108=91 120=96 147=23
+M 25 0,25,47,36,58,86 0=1 25=8 36=3 47=16 58=84 86=85 115=97 162=98 185=23 200=88 219=48
+M 26 0,21,43,32,90,118 0=34 21=8 32=3 43=99 90=84 118=100 150=101 205=102 226=12 241=103
+M 27 0,24,50,37,61,95 0=34 24=8 37=3 50=16 61=84 95=32 118=104 144=23
+M 28 0,21,43,32,74,102 0=34 21=8 32=3 43=105 74=84 102=91 110=106 146=107 171=12
+M 29 0,24,62,49,97,125 0=34 24=66 49=3 62=108 97=84 125=91 133=109 178=23
+M 30 0,21,69,32,116,144 0=34 21=8 32=110 69=111 116=84 144=91 152=112 200=113 236=114 246=115 255=80
+M 31 0,25,47,36,-1,-1 0=1 25=8 36=3 47=16 58=116 84=117 116=118 156=119 192=23
+M 32 0,29,54,41,-1,65 0=1 29=8 41=3 54=16 65=120 113=121 147=23 162=122 187=123
+M 33 0,26,51,38,-1,75 0=1 26=8 38=3 51=124 75=125 122=126 157=127 187=128 232=80 250=23
+M 34 0,26,64,48,-1,-1 0=1 26=129 48=130 64=131 98=132 134=133
+M 35 0,26,68,52,-1,-1 0=1 26=134 52=135 68=136 105=137 123=138 168=114 178=115 187=139
+M 37 0,26,65,52,-1,-1 0=1 26=134 52=3 65=140 78=141 111=142
+M 38 0,26,51,38,-1,-1 0=1 26=8 38=3 51=143 78=144 107=133
+M 39 0,21,43,32,-1,54 0=34 21=8 32=3 43=16 54=145 90=146 106=78 133=147 179=23
+M 40 0,26,66,53,-1,-1 0=1 26=148 53=3 66=16 77=149 118=150 168=151
+M 50 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152 83=91 97=153 127=154
+M 51 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152 83=91 97=153 127=154
+M 52 0,23,49,36,-1,-1 0=34 23=8 36=3 49=152 81=91 93=47 100=153 130=154
+M 53 0,23,49,36,-1,-1 0=34 23=8 36=3 49=152 81=91 93=47 100=153 130=154
+M 54 0,24,50,37,80,114 0=34 24=8 37=3 50=152 80=84 114=155 131=91 145=153 175=156 200=154
+M 55 0,24,50,37,80,114 0=34 24=8 37=3 50=152 80=84 114=155 131=91 145=153 175=156 200=154
+M 56 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152 82=91 96=156 121=154 150=157 180=153 210=158
+M 57 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152 82=91 96=156 121=154 150=157 180=153
+M 58 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152 83=91
+M 59 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152 83=91
+M 60 0,23,49,36,-1,-1 0=34 23=8 36=3 49=152 81=91
+M 61 0,23,49,36,-1,-1 0=34 23=8 36=3 49=152 81=91
+M 62 0,24,50,37,80,114 0=34 24=8 37=3 50=152 80=84 114=91
+M 63 0,24,50,37,80,114 0=34 24=8 37=3 50=152 80=84 114=91
+M 64 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152 82=91
+M 65 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152 82=91
+M 70 0,26,51,38,-1,62 0=1 26=8 38=3 51=16 62=159 95=160 108=12 122=161
+M 78 0,23,49,36,-1,81 0=34 23=8 36=3 49=152 81=159 107=160 120=26 145=16
+M 86 0,24,50,37,80,114 0=34 24=8 37=3 50=152 80=84 114=160 123=12 136=16
+M 94 0,26,51,38,-1,82 0=1 26=8 38=3 51=152 82=160 95=12 108=16
+M 102 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162 65=23
+M 103 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=23
+M 110 0,23,49,36,-1,-1 0=34 23=8 36=3 49=16 60=162 63=23
+M 111 0,23,49,36,-1,-1 0=34 23=8 36=3 49=16 60=23
+M 118 0,24,50,37,61,95 0=34 24=8 37=3 50=16 61=84 95=91 107=23
+M 119 0,24,50,37,61,95 0=34 24=8 37=3 50=16 61=84 95=91 107=23
+M 126 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=23
+M 127 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=23
+M 134 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162 65=161
+M 135 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162 65=161
+M 142 0,23,49,36,-1,-1 0=34 23=8 36=3 49=16 60=162 63=161
+M 143 0,23,49,36,-1,-1 0=34 23=8 36=3 49=16 60=162 63=161
+M 150 0,24,50,37,61,95 0=34 24=8 37=3 50=16 61=84 95=91 107=162 110=163
+M 151 0,24,50,37,61,95 0=34 24=8 37=3 50=16 61=84 95=91 107=162 110=163
+M 158 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162 65=161
+M 159 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162 65=161
+M 196 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=164 92=165 100=166 109=167 122=168 135=161
+M 197 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=164 92=165 100=166 109=167 122=168 135=161
+M 204 0,23,49,36,-1,-1 0=34 23=8 36=3 49=16 60=164 90=165 98=166 106=167 119=168
+M 205 0,23,49,36,-1,-1 0=34 23=8 36=3 49=16 60=169 80=165 93=166 106=167 119=168
+M 212 0,24,50,37,61,95 0=34 24=8 37=3 50=16 61=84 95=91 107=169 132=165 145=166 158=167 171=168 184=170
+M 213 0,24,50,37,61,95 0=34 24=8 37=3 50=16 61=84 95=91 107=169 132=165 145=166 158=167 171=168
+M 220 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=169 82=165 95=166 108=167 121=168 134=161
+M 221 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=169 82=165 95=166 108=167 121=168 134=161
+M 228 0,26,47,38,-1,-1 0=1 26=8 38=171 47=172 55=164 76=165 89=166 102=167 115=168
+M 229 0,26,47,38,-1,-1 0=1 26=8 38=171 47=172 55=164 76=165 89=166 102=167 115=168
+M 236 0,23,45,36,-1,-1 0=34 23=8 36=171 45=172 53=169 73=165 86=166 99=167 112=168
+M 237 0,23,45,36,-1,-1 0=34 23=8 36=171 45=172 53=169 73=165 86=166 99=167 112=168 125=161
+M 244 0,24,46,37,54,88 0=34 24=8 37=171 46=172 54=84 88=155 105=169 130=165 143=166 156=167 169=168
+M 245 0,24,46,37,-1,-1 0=34 24=8 37=171 46=172 54=169 79=165 92=166 105=167 118=168
+M 252 0,26,47,38,-1,-1 0=1 26=8 38=171 47=172 55=169 75=165 88=166 101=167 114=168
+M 253 0,26,47,38,-1,-1 0=1 26=8 38=171 47=172 55=169 75=165 88=166 101=167 114=168
+M 260 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162 65=161
+M 261 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162 65=161
+M 268 0,23,49,36,-1,-1 0=34 23=8 36=3 49=16 60=173 80=161
+M 269 0,23,49,36,-1,-1 0=34 23=8 36=3 49=16 60=173 80=161
+M 276 0,24,50,37,61,95 0=34 24=8 37=3 50=16 61=84 95=91 107=162 110=163
+M 277 0,24,50,37,61,95 0=34 24=8 37=3 50=16 61=84 95=91 107=162 110=163
+M 284 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162 65=161
+M 285 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162 65=161
+M 292 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162
+M 300 0,23,49,36,-1,-1 0=34 23=8 36=3 49=16 60=162
+M 308 0,24,50,37,61,95 0=34 24=8 37=3 50=16 61=84 95=91 107=162
+M 316 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162
+M 352 0,26,47,38,-1,-1 0=1 26=8 38=171 47=172 55=155
+M 353 0,26,47,38,-1,-1 0=1 26=8 38=171 47=172 55=155
+M 360 0,23,45,36,-1,-1 0=34 23=8 36=171 45=172 53=155
+M 361 0,23,45,36,-1,-1 0=34 23=8 36=171 45=172 53=155
+M 368 0,24,46,37,-1,-1 0=34 24=8 37=171 46=172 54=155
+M 369 0,24,46,37,-1,-1 0=34 24=8 37=171 46=172 54=155
+M 376 0,26,47,38,-1,-1 0=1 26=8 38=171 47=172 55=155
+M 377 0,26,47,38,-1,-1 0=1 26=8 38=171 47=172 55=155
+M 400 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152
+M 401 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152
+M 402 0,23,49,36,-1,-1 0=34 23=8 36=3 49=152 81=91
+M 403 0,28,64,45,-1,-1 0=34 28=8 45=3 64=174 98=175
+M 420 0,26,50,41,-1,-1 0=1 26=23 41=171 50=172 58=160 70=5
+M 421 0,26,50,41,-1,-1 0=1 26=23 41=171 50=172 58=160 70=5
+M 428 0,23,47,38,-1,-1 0=34 23=23 38=171 47=172 55=160 68=176
+M 429 0,23,47,38,-1,-1 0=34 23=23 38=171 47=172 55=160 68=176
+M 436 0,24,48,39,-1,-1 0=34 24=23 39=171 48=172 56=160 65=16
+M 437 0,24,48,39,-1,-1 0=34 24=23 39=171 48=172 56=160 65=16
+M 444 0,26,49,40,-1,-1 0=1 26=23 40=171 49=172 57=160
+M 445 0,26,49,40,-1,-1 0=1 26=23 40=171 49=172 57=160
+M 480 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162
+M 481 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162
+M 482 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162
+M 483 0,26,51,38,-1,-1 0=1 26=8 38=3 51=16 62=162
+M 484 0,9,21,0,-1,-1 0=171 9=8 21=172 29=162 32=16
+M 485 0,9,21,0,-1,-1 0=171 9=8 21=172 29=162 32=16
+M 486 0,9,21,0,-1,-1 0=171 9=8 21=172 29=162 32=16
+M 487 0,9,21,0,-1,-1 0=171 9=8 21=172 29=162 32=16
+M 498 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152 83=91 95=161
+M 499 0,26,51,38,-1,-1 0=1 26=8 38=3 51=152 83=91

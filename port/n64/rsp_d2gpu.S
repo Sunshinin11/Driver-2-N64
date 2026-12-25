@@ -19,6 +19,9 @@
         RSPQ_DefineCommand D2G_Cmd_SplitW,       48  # 10
 #endif
         RSPQ_DefineCommand D2G_Cmd_SetBias,      8   # 11
+#ifdef D2_ZBUFFER
+        RSPQ_DefineCommand D2G_Cmd_SetFog,       8   # 12
+#endif
     RSPQ_EndOverlayHeader
 
     RSPQ_BeginSavedState
@@ -30,6 +33,7 @@ D2G_OFY:            .short 0
 D2G_TEX_OU:         .short 0
 D2G_TEX_OV:         .short 0
                     .align 2
+D2G_FOG:            .word 0                  # nevoa: fim (16 bits altos) e deslocamento: alfa = (fim - profundidade) * 1,5 >> deslocamento, 0..255
 D2G_ST_BIAS:        .word 0                  # soma em S e T (16 = meio texel: sprites amostram o centro do texel)
                     .align 3
 # Estado de textura mantido pelo RSP (comandos *W): janela na TMEM, imagem de textura, bancos de paleta 1..8
@@ -113,6 +117,14 @@ D2G_Cmd_SetBias:
     jr ra
     sw a1, %lo(D2G_ST_BIAS)
     .endfunc
+
+#ifdef D2_ZBUFFER
+    .func D2G_Cmd_SetFog
+D2G_Cmd_SetFog:
+    jr ra
+    sw a1, %lo(D2G_FOG)
+    .endfunc
+#endif
 
     #############################################################
     # Sub-rotinas de vertice (s4 = vertice de destino; usam t8/t9)
@@ -558,20 +570,23 @@ D2G_WinMiss:
     addi s0, 8
 D2G_BindEnd:
 #ifdef D2_ZBUFFER
-    # --- perspectiva (v0) e Z (s1: 0 = sem Z, 0x20 = so grava, 0x30 = testa e grava)
+    # --- perspectiva (v0) e Z (s1: 0 = sem Z, 0x20 = so grava, 0x30 = testa e grava). A nevoa (FORCE_BLEND, 0x4000: cor * alfa do
+    # vertice + cor da nevoa * resto, sem ler a tela) liga e desliga junto com o Z; os modos transparentes nunca ligam o Z e ficam como estao
     lw t0, %lo(RDPQ_OTHER_MODES)
     lw t1, %lo(RDPQ_OTHER_MODES) + 4
     lui t3, 0x0008
     and t2, t0, t3
+    xor t4, t1, s1
     bne t2, v0, 7f
-    andi t4, t1, 0x30
-    beq t4, s1, 6f
+    andi t4, t4, 0x30
+    beqz t4, 6f
 7:  or t0, t0, t3
     xor t0, t0, t3
     or t0, t0, v0
-    ori t1, t1, 0x30
-    xori t1, t1, 0x30
-    or t1, t1, s1
+    xor t1, t1, t4
+    andi t4, t4, 0x20
+    sll t4, t4, 9
+    xor t1, t1, t4
     jal D2G_Syncs
     sw t0, %lo(RDPQ_OTHER_MODES)
     sw t1, %lo(RDPQ_OTHER_MODES) + 4
@@ -728,6 +743,10 @@ D2G_Cmd_GroundW:
     move t6, s4
     addiu t4, s4, 0x80
 D2G_DepthLoop:
+#ifdef D2_ZBUFFER
+    lhu t0, %lo(D2G_FOG)
+    lbu t1, %lo(D2G_FOG) + 3
+#endif
 1:  lw t8, 0(t5)
     lhu t9, 0(t3)
     sw t8, 0x14(t6)
@@ -741,7 +760,18 @@ D2G_DepthLoop:
     nop
     li t7, 0
 4:  sh t7, 0x04(t6)
+    sub t7, t0, t9               # alfa do vertice = quanto sobra da cor (255 = sem nevoa)
+    srlv t2, t7, t1              # x / 2^n + x / 2^(n+1): alcance de 256 * 2^n * 2/3
+    bgez t7, 5f
+    srl t7, t2, 1
+    li t2, 0
+    li t7, 0
+5:  add t7, t7, t2
+    addi t2, t7, -255
+    blez t2, 6f
     sll t8, t9, 8
+    li t7, 255
+6:  sb t7, 0x0B(t6)
 #else
     bnez t9, 2f
     sll t8, t9, 16

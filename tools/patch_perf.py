@@ -74,4 +74,13 @@ P('Game/C/draw.c', "									MulMatrix0(&inv_camera_matrix, (MATRIX*)&matrixtabl
 									}
 								}
 ''', 'd2perf-roty')
+# ---- nevoa do modo N64: cor e horizonte de cada quadro, e os pedacos do ceu marcados (d2w_sky, psyx_rdp.cpp). No modo PS1 o ceu nao muda
+P('Game/C/sky.c', "\tcalc_sky_brightness(&skycolor);\n\n\tskyOfs.vy", "\tcalc_sky_brightness(&skycolor);\n\n\t{\t/*d2fog0*/\n\t  d2_fog_sky(GameLevel, gTimeOfDay, gWeather, skycolor.r, skycolor.g, skycolor.b, &inv_camera_matrix.m[0][0]); }\n\tskyOfs.vy", 'd2fog0')
+P('Game/C/sky.c', "\tshort tpage = skytpage[skytexnum];\n", "\tshort tpage = skytpage[skytexnum] | (d2_zmode ? 0x6000 : 0);\t/*d2fog1*/\n", 'd2fog1')
+P('Game/C/sky.c', "// [D] [T]\nvoid PlotSkyPoly(", "extern \"C\" { extern int d2_zmode; void d2_fog_sky(int, int, int, int, int, int, const short*); }\t/*d2fog2*/\n// [D] [T]\nvoid PlotSkyPoly(", 'd2fog2')
+# ---- modo N64: a nevoa fecha em d2_fog_far, entao chao e predios param ali (por celula, com meia celula de folga). No modo PS1 nada muda
+P('Game/C/draw.c', "                        int limit = 13000;\n", "                        int limit = d2_zmode ? d2_fog_far + 512 : 13000;\t/*d2fog3*/\n", 'd2fog3')
+P('Game/C/draw.c', "                            if (ABS(cdx) > D2_DIST_BUILDING || ABS(cdz) > D2_DIST_BUILDING) continue;\n",
+  "                            const int bfar = d2_zmode ? d2_fog_far + 1024 : D2_DIST_BUILDING;\t/*d2fog4*/\n                            if (ABS(cdx) > bfar || ABS(cdz) > bfar) continue;\n", 'd2fog4')
+P('Game/C/draw.c', "// [D] [T]\nvoid DrawMapPSX(", "extern \"C\" { extern int d2_zmode, d2_fog_far; }\t/*d2fog5*/\n// [D] [T]\nvoid DrawMapPSX(", 'd2fog5')
 print('patch_perf ok')

@@ -10,6 +10,8 @@ enum { D2_GROUND_CODE = 0xB4, D2_GROUNDQ_CODE = 0xB5, D2_CARQ_CODE = 0xB6, D2_CA
 #define D2_FAT 0x4000
 #endif
 
+enum { D2_SKYBIT = 0x2000 };    // outro bit livre da pagina: pedaco do ceu, que no modo N64 ganha nevoa perto do horizonte (d2w_sky)
+
 struct D2GroundQuad {
     POLY_FT4 prim;
     unsigned short depth[4];
