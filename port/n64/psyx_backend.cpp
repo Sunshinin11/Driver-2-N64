@@ -533,6 +533,10 @@ void PsyX_SPUAL_GetAllKeysStatus(char *s) { for (int n = 0; n < D2_SPU_VOICES; n
 int PsyX_SPUAL_SetMute(int on) { int old = s_spuMute; s_spuMute = on != 0; if (s_spuInited) { for (int n = 0; n < D2_SPU_VOICES; n++) d2_spu_apply_voice(&s_spuVoice[n], n); } return old; }
 // O mixer so precisa ser chamado quando um buffer de audio libera (~3 vezes por quadro de 50 ms); as chamadas vem de dentro
 // dos lacos de desenho (~500 por quadro) e cada uma consultava a fila do AI. Aqui so a cada 1 ms (C0_COUNT, 46875 por ms).
+// No menu a fila de audio e curta (um bloco de 40 ms, e o proximo montado na ultima hora, em vez de 3 ou 4): o som da troca de opcao sai logo. No jogo e nas cargas
+// a fila longa continua, porque os quadros podem demorar.
+static uint32_t s_feTick; static bool s_feOn;
+extern "C" void d2_fe_tick(void) { s_feTick = C0_COUNT(); s_feOn = true; }
 static inline void d2_mix_throttled()
 {
     static uint32_t s_lastMix;
@@ -542,6 +546,17 @@ static inline void d2_mix_throttled()
 #ifdef D2_SPU_ADSR
     d2_env_all();
 #endif
+    if (s_feOn)
+    {
+        if (now - s_feTick < 46875u * 120u)
+        {
+            // o bloco seguinte so e montado quando faltam menos de 16 ms do atual (AI_LEN, 4 bytes por amostra)
+            const int nq = audio_get_queued_buffers();
+            if (nq == 0 || (nq == 1 && *(volatile uint32_t *)0xA4500004 < 32000u * 4u * 16u / 1000u)) { short *b = audio_write_begin(); mixer_poll(b, audio_get_buffer_length()); audio_write_end(); }
+            return;
+        }
+        s_feOn = false;
+    }
     mixer_try_play();
 }
 void d2_audio_pump() {

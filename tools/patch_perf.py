@@ -9,6 +9,13 @@ def P(path, old, new, mark):
     if s.count(old) != 1: print('patch_perf: trecho nao encontrado (%d) em %s: %s' % (s.count(old), path, mark)); sys.exit(1)
     open(p, 'w', encoding='latin-1', newline='').write(s.replace(old, new))
 
+# ---- motores ja preparados: ate esta versao, a segunda execucao dos patches repetia o pedido de projecao dos predios no RSP
+#      (o segundo d2_vp_begin apagava os pedidos dos carros). Remove a copia.
+_f = os.path.join(ROOT, 'Game/C/draw.c'); _s = open(_f, encoding='latin-1', newline='').read()
+_b = ("#ifdef D2_RSP_PROJ\n\td2_vp_begin();\n#ifndef D2_DIAG_NO_BUILDINGS\n\tif (drawData.other_models_found)\n\t\tD2VpPrepass((CELL_OBJECT**)model_object_ptrs, drawData.other_models_found);\n#endif\n\td2_vp_kick();\n#endif\n")
+if '\r\n' in _s: _b = _b.replace('\n', '\r\n')
+if 'd2perf-carvp2' in _s and _b in _s: open(_f, 'w', encoding='latin-1', newline='').write(_s.replace(_b, ''))
+
 # ---- marcas de pneu: profundidade primeiro (atras da camera nada e desenhado, igual ao original, sem projetar os 4 pontos) e
 #      segmentos inteiros fora da tela nao viram primitiva (as pontas ficam guardadas para o segmento seguinte)
 S = 'Game/C/shadow.c'

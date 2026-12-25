@@ -21,3 +21,6 @@ python3 tools/patch_engine.py
 
 # otimizacoes medidas (depois de todos os outros patches)
 python3 tools/patch_perf.py
+
+# textos, som do menu e opcao Graficos (PS1 / N64)
+python3 tools/patch_menu.py

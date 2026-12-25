@@ -1645,8 +1645,8 @@ P('Game/C/draw.c',
   "\t\tobjects++;\n\t}\n\n\t// advance primitive buffer\n\tcurrent->primptr = plotContext.primptr;\n",
   "\t\tobjects++;\n\t}\n\n\t// advance primitive buffer\n\tcurrent->primptr = plotContext.primptr;\n#ifdef D2_RSP_PROJ\n\td2_vp_use(0);\n#endif\n")
 P('Game/C/draw.c',
-  "\tSetupPlaneColours(combointensity);\n\n\tif (drawData.anim_objs_found)",
-  "#ifdef D2_RSP_PROJ\n\td2_vp_begin();\n#ifndef D2_DIAG_NO_BUILDINGS\n\tif (drawData.other_models_found)\n\t\tD2VpPrepass((CELL_OBJECT**)model_object_ptrs, drawData.other_models_found);\n#endif\n\td2_vp_kick();\n#endif\n\tSetupPlaneColours(combointensity);\n\n\tif (drawData.anim_objs_found)")
+  "#endif\n\n\tSetupPlaneColours(combointensity);\n\n\tif (drawData.anim_objs_found)",
+  "#endif\n\n#ifdef D2_RSP_PROJ\n\td2_vp_begin();\n#ifndef D2_DIAG_NO_BUILDINGS\n\tif (drawData.other_models_found)\n\t\tD2VpPrepass((CELL_OBJECT**)model_object_ptrs, drawData.other_models_found);\n#endif\n\td2_vp_kick();\n#endif\n\tSetupPlaneColours(combointensity);\n\n\tif (drawData.anim_objs_found)")
 
 # --- menus em alta resolucao (psyx_rdp.cpp d2_display_set): antes de carregar a fase, volta a tela para 320x240 e devolve
 # a RAM das telas de 512x480 (os sons e modelos da fase precisam dela) ---

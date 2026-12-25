@@ -64,6 +64,8 @@ void d2_sys_wait_vbl_until(int target);
 static int s_scrW = 320, s_scrH = 240;
 #define SCREEN_W s_scrW
 #define SCREEN_H s_scrH
+static int s_cropY;                         // menus de 640x512 em 640x480: 16 linhas de cada borda ficam de fora, o resto sai 1 para 1
+#define D2_DISPY (activeDispEnv.disp.y + s_cropY)
 static int s_dispLw = -1, s_dispLh = -1;   // ultimo tamanho de tela do PS1 visto por begin_batch (-1 = recalcular a escala)
 
 // Texto dos menus: no PS1 a semitransparencia "media" so vale nos texels cuja cor tem o bit STP; o miolo das letras
@@ -130,6 +132,13 @@ static inline void track_ovl_switch_l(uint32_t ovl, int line) {
 #include <rsp.h>
 #include <rspq.h>
 DEFINE_RSP_UCODE(rsp_d2gpu);
+DEFINE_RSP_UCODE(rsp_d2gpu_z);
+static uint32_t s_ovlPs1, s_ovlN64;
+#ifndef D2_ZMODE_INIT
+#define D2_ZMODE_INIT 0
+#endif
+extern "C" { int d2_zmode = D2_ZMODE_INIT; }            // modo grafico escolhido no menu: 0 = PS1, 1 = N64 (perspectiva e z-buffer)
+static int s_zmodeCur;
 static uint32_t s_d2gpuOvl = 0;
 static int s_rspOfx = 0x7FFFFFFF;
 static int s_rspOfy = 0x7FFFFFFF;
@@ -153,6 +162,7 @@ enum {   // rsp_d2gpu.S
     D2G_CMD_POLY_GT3W  = 8,
     D2G_CMD_GROUNDW    = 9,
     D2G_CMD_SPLITW     = 10,
+    D2G_CMD_SET_BIAS   = 11,
 };
 
 #ifdef D2_ZBUFFER
@@ -160,7 +170,7 @@ enum {   // rsp_d2gpu.S
 static surface_t s_zbuf;
 static bool s_zOn;          // este quadro tem Z anexado
 static bool s_zCur;         // o modo atual do RDP testa Z (so primitivos com coeficientes de Z)
-#define D2_IWONE 16777216u   // 1/W em s16.16 com W = d / 256: 8 bits a mais de precisao para o Z
+#define D2_IWONE (s_zmodeCur ? 16777216u : 65536u)   // 1/W em s16.16 com W = d / 256: 8 bits a mais de precisao para o Z
 static inline unsigned d2_zfromiw(uint32_t iw) { const uint32_t k = iw * 24u; return k >= 32767u ? 0u : 32767u - k; }   // 1/d e linear na tela: Z = 1 - near/d (near = 48)
 #else
 #define D2_IWONE 65536u
@@ -171,7 +181,8 @@ static void rdp_init_once(void)
     s_rdpInit = true;
     rdpq_init();
     d2_t3d_init();
-    s_d2gpuOvl = rspq_overlay_register(&rsp_d2gpu);
+    s_ovlPs1 = rspq_overlay_register(&rsp_d2gpu); s_ovlN64 = rspq_overlay_register(&rsp_d2gpu_z);
+    s_d2gpuOvl = s_ovlPs1;
 #ifdef D2_RDPQ_VALIDATE
     rdpq_debug_start();   // diagnostico: o validador da rdpq acusa SYNC_TILE/SYNC_LOAD/SYNC_PIPE faltando (o Ares nao reproduz esses conflitos)
 #endif
@@ -1295,23 +1306,28 @@ extern "C" void d2_display_set(int hires)
     ensure_slots();                                // o cache de texturas e alocado no 1o desenho: reservar antes das telas grandes
     rspq_wait();                                   // o RDP ainda pode estar desenhando nas telas atuais
     display_close();
-    bool ok = false;
+    if (s_zbuf.buffer) surface_free(&s_zbuf);      // Z so existe na tela de jogo: nos menus a RAM vai para as telas de 640x480
+    bool ok = false; int feH = 240;
     if (hires)
     {
         // as telas precisam de blocos CONTIGUOS (~480 KB cada): o total livre nao basta (heap fragmentado), entao testa
         // alocando de verdade (mais uma margem para o menu) e so chama display_init, que aborta sem memoria, se couber
-        const int fb = 640 * 240 * 2;
-        void *a = malloc_uncached_aligned(64, fb), *b = a ? malloc_uncached_aligned(64, fb) : NULL;
-        void *m = b ? malloc(48 * 1024) : NULL;
-        if (m) free(m);
-        if (b) free_uncached(b);
-        if (a) free_uncached(a);
-        if (m)
-        {
-            display_init(RESOLUTION_640x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
-            ok = true;
+        for (int h = 480; h >= 240 && !ok; h -= 240)
+        {   // 640x480 entrelacado (letras inteiras, como no PS1) se couber; senao 640x240
+            const int fb = 640 * h * 2;
+            void *a = malloc_uncached_aligned(64, fb), *b = a ? malloc_uncached_aligned(64, fb) : NULL;
+            void *m = b ? malloc(48 * 1024) : NULL;
+            if (m) free(m);
+            if (b) free_uncached(b);
+            if (a) free_uncached(a);
+            if (!m) continue;
+            display_init(h == 480 ? RESOLUTION_640x480 : RESOLUTION_640x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
+            ok = true; feH = h;
         }
-        else s_hiresFailed = true;
+        if (!ok) s_hiresFailed = true;
+#ifdef D2_MEAS
+        { struct mallinfo mi = mallinfo(); debugf("[disp] h=%d livre_arena=%d arena=%d\n", feH, (int)mi.fordblks, (int)mi.arena); }
+#endif
     }
     if (!ok) display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
 #ifndef N64_OVERSCAN_X
@@ -1322,7 +1338,7 @@ extern "C" void d2_display_set(int hires)
 #endif
     vi_set_borders((vi_borders_t){ N64_OVERSCAN_X, N64_OVERSCAN_X, N64_OVERSCAN_Y, N64_OVERSCAN_Y });
     s_hires = ok;
-    s_scrW = ok ? 640 : 320; s_scrH = 240;
+    s_scrW = ok ? 640 : 320; s_scrH = feH;
     s_dispLw = s_dispLh = -1;                      // recalcula a escala PS1 -> N64
     s_clipKey[0] = -2; s_batchKey = -1; s_modeKey = -1;
 #if D2_LOG
@@ -1371,6 +1387,7 @@ char PsyX_BeginScene(void)
     rdp_init_once();
     // menus do PS1 em alta resolucao (640x512) ganham a tela de 512x480; o resto volta para 320x240
     d2_display_set(activeDispEnv.disp.w >= 512 && activeDispEnv.disp.h >= 480);
+    { const int cy = SCREEN_H == 480 && activeDispEnv.disp.h == 512 ? 16 : 0; if (cy != s_cropY) { s_cropY = cy; s_dispLw = s_dispLh = -1; } }
     d2_ph_push(D2PH_WAIT_RDP); s_fb = display_get(); d2_ph_pop();
 #ifdef D2_RDPQ_VALIDATE
     {   // diagnostico do menu: despeja a lista de comandos do RDP de um quadro inteiro do frontend (640x512)
@@ -1381,8 +1398,14 @@ char PsyX_BeginScene(void)
 #endif
     if (s_endStamp[d2_rdp_frames & 1] > s_doneCounter) s_doneCounter = s_endStamp[d2_rdp_frames & 1];   // o quadro de 2 EndScene atras ja foi exibido => RDP terminou
 #ifdef D2_ZBUFFER
-    if (!s_zbuf.buffer) s_zbuf = surface_alloc(FMT_RGBA16, 320, 240);
-    s_zOn = (s_fb->width == 320 && s_fb->height == 240);
+    if (s_zmodeCur != (d2_zmode != 0))
+    {   // troca de modo grafico: so entre quadros; o RSP e os caches de estado da CPU recomecam do zero
+        s_zmodeCur = d2_zmode != 0; s_d2gpuOvl = s_zmodeCur ? s_ovlN64 : s_ovlPs1;
+        s_rspOfx = -32768; s_rspOfy = -32768; s_rspAlpha = -1; s_palDead = true;
+        if (!s_zmodeCur && s_zbuf.buffer) { rspq_wait(); surface_free(&s_zbuf); }
+    }
+    s_zOn = s_zmodeCur && s_fb->width == 320 && s_fb->height == 240;
+    if (s_zOn && !s_zbuf.buffer) s_zbuf = surface_alloc(FMT_RGBA16, 320, 240);
     rdpq_attach(s_fb, s_zOn ? &s_zbuf : NULL);
 #else
     rdpq_attach(s_fb, NULL);
@@ -1684,7 +1707,7 @@ void d2_rdp_abort_scene(void)
 void GR_Clear(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)
 {
     if (!s_scene) return;
-    int rx = x - activeDispEnv.disp.x, ry = y - activeDispEnv.disp.y;
+    int rx = x - activeDispEnv.disp.x, ry = y - D2_DISPY;
     int x0 = rx < 0 ? 0 : rx, y0 = ry < 0 ? 0 : ry;
     int x1 = rx + w > SCREEN_W ? SCREEN_W : rx + w, y1 = ry + h > SCREEN_H ? SCREEN_H : ry + h;
     if (x1 <= x0 || y1 <= y0) return;
@@ -1724,7 +1747,7 @@ void GR_SetupClipMode(const RECT16 *r, int enable)
     {
         const float fx = activeDispEnv.disp.w > 0 ? (float)SCREEN_W / (float)activeDispEnv.disp.w : 1.0f;
         const float fy = activeDispEnv.disp.h > 0 ? (float)SCREEN_H / (float)activeDispEnv.disp.h : 1.0f;
-        x0 = (int)((r->x - activeDispEnv.disp.x) * fx); y0 = (int)((r->y - activeDispEnv.disp.y) * fy);
+        x0 = (int)((r->x - activeDispEnv.disp.x) * fx); y0 = (int)((r->y - D2_DISPY) * fy);
         x1 = x0 + (int)(r->w * fx + 0.5f); y1 = y0 + (int)(r->h * fy + 0.5f);
         if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > SCREEN_W) x1 = SCREEN_W; if (y1 > SCREEN_H) y1 = SCREEN_H;
         if (x1 <= x0 || y1 <= y0) { x0 = y0 = 0; x1 = y1 = 1; }
@@ -1797,7 +1820,7 @@ static inline void begin_batch(bool tex, BlendMode bm)
         }
 #endif
         const float sx = lw > 0 ? (float)SCREEN_W / (float)lw : 1.0f;
-        const float sy = lh > 0 ? (float)SCREEN_H / (float)lh : 1.0f;
+        const float sy = s_cropY || lh <= 0 ? 1.0f : (float)SCREEN_H / (float)lh;
         s_ctxSx16 = (int)(sx * 65536.0f + 0.5f); s_ctxSy16 = (int)(sy * 65536.0f + 0.5f);
     }
 }
@@ -1853,7 +1876,7 @@ static void tri_core(const PV *A, const PV *B, const PV *C, int page, int clut)
 
     // Se o triangulo ultrapassa o range do RDP 12-bit ou tem dimensao extrema (>4000px),
     // recorta contra o viewport estendido para evitar que predios desaparecam ou gerem artefatos gigantes
-    if (mnx < -256 || mxx > (SCREEN_W + 64) * 4 || mny < -256 || mxy > 1216 || mxx - mnx > 16000 || mxy - mny > 16000)
+    if (mnx < -256 || mxx > (SCREEN_W + 64) * 4 || mny < -256 || mxy > (SCREEN_H + 64) * 4 || mxx - mnx > 16000 || mxy - mny > 16000)
     {
         DV pin[3], ptmp1[8], ptmp2[8];
         for (int i = 0; i < 3; i++) {
@@ -2283,7 +2306,7 @@ static bool rsp_ft4(const short *xs, const short *ys, const unsigned char *us, c
     const int uw = (umax > umin) ? (umax - umin) : 1, vh = (vmax > vmin) ? (vmax - vmin) : 1;
     int ns = 0, nt = 0;
 #ifdef D2_ZBUFFER
-    if (uw > 64 || vh > 64) { if (rsp_ft4_split(xs, ys, us, vs, tpage, clut, col, ofx, ofy, alpha)) return true; s_ft4RejDim++; return false; }
+    if (s_zmodeCur && (uw > 64 || vh > 64)) { if (rsp_ft4_split(xs, ys, us, vs, tpage, clut, col, ofx, ofy, alpha)) return true; s_ft4RejDim++; return false; }
 #endif
     if (uw > 64 || vh > 64)
     {
@@ -2471,7 +2494,7 @@ static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *dep
 
     const int width = umax - umin + 1, height = vmax - vmin + 1;
 #ifdef D2_ZBUFFER
-    if (width > 64 || height > 64) return ground_split_z(p, depth, ofx, ofy);
+    if (width > 64 || height > 64) return s_zmodeCur && ground_split_z(p, depth, ofx, ofy);
 #else
     if (width > 64 || height > 64) return false;
 #endif
@@ -2550,7 +2573,7 @@ static bool draw_ground_perspective(const POLY_FT4 *p, const unsigned short *dep
 static __attribute__((noinline, cold)) int d2_ft4_cpu(POLY_FT4 *p)
 {
     const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x;
-    const int ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const int ofy = activeDrawEnv.ofs[1] - D2_DISPY;
     s_ft4Cpu++;
     const short *xy[4] = { &p->x0, &p->x1, &p->x2, &p->x3 };
     const unsigned char *uv[4] = { &p->u0, &p->u1, &p->u2, &p->u3 };
@@ -2591,7 +2614,7 @@ static int d2_native_ft4_inner(POLY_FT4 *p, const unsigned short *depth, bool q 
     begin_batch(s_texFormat != TF_32_BIT_RGBA, BM_NONE);
 #endif
     const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x;
-    const int ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const int ofy = activeDrawEnv.ofs[1] - D2_DISPY;
 
     s_ft4Total++;
     if (depth && draw_ground_perspective(p, depth, ofx, ofy, q)) return 9;
@@ -2642,7 +2665,7 @@ int d2_native_rect(P_TAG *tag)
     begin_batch(tex && s_texFormat != TF_32_BIT_RGBA, bm);
     const bool mix = s_addCI; s_addCI = false;
     TILE *base = (TILE *)tag;
-    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - D2_DISPY;
     int x[4] = { base->x0, base->x0 + w, base->x0, base->x0 + w };
     int y[4] = { base->y0, base->y0, base->y0 + h, base->y0 + h };
     int u0 = 0, v0 = 0, clut = 0;
@@ -2653,14 +2676,18 @@ int d2_native_rect(P_TAG *tag)
         const short xs[4] = { (short)x[0], (short)x[1], (short)x[2], (short)x[3] }, ys[4] = { (short)y[0], (short)y[1], (short)y[2], (short)y[3] };
         const unsigned char us[4] = { (unsigned char)u0, (unsigned char)(u0 + w), (unsigned char)u0, (unsigned char)(u0 + w) };
         const unsigned char vs[4] = { (unsigned char)v0, (unsigned char)v0, (unsigned char)(v0 + h), (unsigned char)(v0 + h) };
-        if (rsp_ft4(xs, ys, us, vs, activeDrawEnv.tpage, clut, col >> 8, ofx, ofy)) return len;
+        // 1 para 1: amostra o centro do texel. Sem o meio texel, o arredondamento da inclinacao repetia ou pulava colunas das letras
+        if (s_d2gpuOvl) { track_ovl_switch(s_d2gpuOvl); rspq_write(s_d2gpuOvl, D2G_CMD_SET_BIAS, 0, 0x00100010u); }
+        const bool done = rsp_ft4(xs, ys, us, vs, activeDrawEnv.tpage, clut, col >> 8, ofx, ofy);
+        if (s_d2gpuOvl) { track_ovl_switch(s_d2gpuOvl); rspq_write(s_d2gpuOvl, D2G_CMD_SET_BIAS, 0, 0u); }
+        if (done) return len;
     }
     (void)mix;
     PV q[4];
     for (int i = 0; i < 4; i++)
     {
         q[i].X4 = ((x[i] + ofx) * s_ctxSx16) >> 14; q[i].Y4 = ((y[i] + ofy) * s_ctxSy16) >> 14;
-        q[i].rgba = col; q[i].s32 = (u0 + ((i & 1) ? w : 0)) << 5; q[i].t32 = (v0 + ((i & 2) ? h : 0)) << 5;
+        q[i].rgba = col; q[i].s32 = ((u0 + ((i & 1) ? w : 0)) << 5) + 16; q[i].t32 = ((v0 + ((i & 2) ? h : 0)) << 5) + 16;
     }
     s_noSizeLimit = true;
     tri_core(&q[0], &q[1], &q[2], activeDrawEnv.tpage, clut);
@@ -2671,7 +2698,7 @@ int d2_native_rect(P_TAG *tag)
 static void d2_line_segment(short ax, short ay, short bx, short by, uint32_t ca, uint32_t cb, BlendMode bm)
 {
     if (ax > bx || (ax == bx && ay > by)) { short t=ax; ax=bx; bx=t; t=ay; ay=by; by=t; uint32_t c=ca; ca=cb; cb=c; }
-    const int ox=activeDrawEnv.ofs[0]-activeDispEnv.disp.x, oy=activeDrawEnv.ofs[1]-activeDispEnv.disp.y;
+    const int ox=activeDrawEnv.ofs[0]-activeDispEnv.disp.x, oy=activeDrawEnv.ofs[1]-D2_DISPY;
     int x[4]={ax,bx,bx,ax}, y[4]={ay,by,by,ay};
     if (bx-ax > (by>ay ? by-ay : ay-by)) { x[1]++; x[2]++; y[2]++; y[3]++; }
     else { y[1]++; y[2]++; x[2]++; x[3]++; }
@@ -2778,7 +2805,7 @@ static __attribute__((noinline)) int d2_car_persp_draw(D2CarGT3 *q)
         begin_batch(s_texFormat != TF_32_BIT_RGBA, BM_NONE);
 #endif
         s_dCnt++;
-        const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+        const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - D2_DISPY;
         if (s_texFormat != TF_32_BIT_RGBA && rsp_gt3p(q, ofx, ofy)) { s_nCarQ++; return D2_GROUND_WORDS; }
     }
     // sem caminho com perspectiva (textura que nao e de 4 bits, janela grande, etc.): volta para os inteiros do PS1
@@ -2853,7 +2880,7 @@ static inline __attribute__((always_inline)) bool d2w_poly(const uint32_t *w, co
     int x0 = (int32_t)a0 >> 16, x1 = x0, y0 = (int16_t)a0, y1 = y0;
     D2_MM(x0, x1, (int32_t)a1 >> 16); D2_MM(x0, x1, (int32_t)a2 >> 16); D2_MM(y0, y1, (int16_t)a1); D2_MM(y0, y1, (int16_t)a2);
     if (quad) { D2_MM(x0, x1, (int32_t)a3 >> 16); D2_MM(y0, y1, (int16_t)a3); }
-    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - D2_DISPY;
     const int sx0 = (x0 + ofx) << 2, sx1 = (x1 + ofx) << 2, sy0 = (y0 + ofy) << 2, sy1 = (y1 + ofy) << 2;
     if (sx1 < s_ctxCx0 || sx0 >= s_ctxCx1 || sy1 < s_ctxCy0 || sy0 >= s_ctxCy1) return true;
     if (sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095) return false;
@@ -2865,7 +2892,7 @@ static inline __attribute__((always_inline)) bool d2w_poly(const uint32_t *w, co
     if (__builtin_expect(uw > 64 || vh > 64, 0))
     {
 #ifdef D2_ZBUFFER
-        return false;
+        if (s_zmodeCur) return false;
 #endif
         if (!quad) return false;
         const uint32_t q0 = t0 >> 16, q1 = t1 >> 16, q2 = t2 >> 16, q3 = t3 >> 16;      // (u << 8) | v de cada vertice
@@ -2916,7 +2943,7 @@ static __attribute__((noinline)) bool d2w_ground(const D2GroundQuad *g)
     int x0 = (int32_t)a0 >> 16, x1 = x0, y0 = (int16_t)a0, y1 = y0;
     D2_MM(x0, x1, (int32_t)a1 >> 16); D2_MM(x0, x1, (int32_t)a2 >> 16); D2_MM(x0, x1, (int32_t)a3 >> 16);
     D2_MM(y0, y1, (int16_t)a1); D2_MM(y0, y1, (int16_t)a2); D2_MM(y0, y1, (int16_t)a3);
-    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - D2_DISPY;
     if (((x1 + ofx) << 2) < s_ctxCx0 || ((x0 + ofx) << 2) >= s_ctxCx1 || ((y1 + ofy) << 2) < s_ctxCy0 || ((y0 + ofy) << 2) >= s_ctxCy1) return true;
     int u0 = t0 >> 24, u1 = u0, v0 = (t0 >> 16) & 255, v1 = v0;
     D2_MM(u0, u1, (int)(t1 >> 24)); D2_MM(u0, u1, (int)(t2 >> 24)); D2_MM(u0, u1, (int)(t3 >> 24));
@@ -2948,7 +2975,7 @@ static __attribute__((noinline)) bool d2w_gt3z(const D2CarGT3 *q)
     const uint32_t a0 = w[1], a1 = w[4], a2 = w[7], t0 = w[2], t1 = w[5], t2 = w[8];
     int x0 = (int32_t)a0 >> 16, x1 = x0, y0 = (int16_t)a0, y1 = y0;
     D2_MM(x0, x1, (int32_t)a1 >> 16); D2_MM(x0, x1, (int32_t)a2 >> 16); D2_MM(y0, y1, (int16_t)a1); D2_MM(y0, y1, (int16_t)a2);
-    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - D2_DISPY;
     const int sx0 = (x0 + ofx) << 2, sx1 = (x1 + ofx) << 2, sy0 = (y0 + ofy) << 2, sy1 = (y1 + ofy) << 2;
     if (sx1 < s_ctxCx0 || sx0 >= s_ctxCx1 || sy1 < s_ctxCy0 || sy0 >= s_ctxCy1) return true;
     if (sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095) return false;
@@ -2986,7 +3013,7 @@ static __attribute__((noinline)) bool d2w_gt4(const POLY_GT4 *p)
     }
     const int uw = u1 > u0 ? u1 - u0 : 1, vh = v1 > v0 ? v1 - v0 : 1;
     if (uw > 64 || vh > 64 || !d2w_state_ok(p->tpage)) return false;
-    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - D2_DISPY;
     const int sx0 = (x0 + ofx) << 2, sx1 = (x1 + ofx) << 2, sy0 = (y0 + ofy) << 2, sy1 = (y1 + ofy) << 2;
     if (sx1 < s_ctxCx0 || sx0 >= s_ctxCx1 || sy1 < s_ctxCy0 || sy0 >= s_ctxCy1) return true;
     if (sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095) return false;
@@ -3313,7 +3340,7 @@ static inline bool d2_gt3_fast(POLY_GT3 *p)
     const bool texOk = (s_texFormat != TF_32_BIT_RGBA);
     begin_batch(texOk, BM_NONE);
     s_dCnt++;
-    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - D2_DISPY;
     if (texOk)
     {
         const short xs[3] = { p->x0, p->x1, p->x2 };
@@ -3369,7 +3396,7 @@ int d2_direct_poly_c(P_TAG *tag, int code)
 #endif
         begin_batch(texOk, bm);
         s_dCnt++;
-        const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+        const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - D2_DISPY;
         if ((bm == BM_SUBTRACT || bm == BM_AVERAGE || s_addCI) && texOk)
         {
             const short xs[4] = { p->x0, p->x1, p->x2, p->x3 };
@@ -3440,7 +3467,7 @@ int d2_direct_poly_c(P_TAG *tag, int code)
     s_addCI = false;
     s_dCnt++;
 
-    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - D2_DISPY;
     if (tex && quad && !gour && bm == BM_NONE && texOk)
     {
         const uint32_t col = shadeOn ? ((uint32_t)s_shadeLut[cr[0]] << 16) | ((uint32_t)s_shadeLut[cg[0]] << 8) | s_shadeLut[cb[0]]

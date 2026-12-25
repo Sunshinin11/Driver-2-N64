@@ -18,6 +18,7 @@
 #else
         RSPQ_DefineCommand D2G_Cmd_SplitW,       48  # 10
 #endif
+        RSPQ_DefineCommand D2G_Cmd_SetBias,      8   # 11
     RSPQ_EndOverlayHeader
 
     RSPQ_BeginSavedState
@@ -28,6 +29,8 @@ D2G_OFX:            .short 0
 D2G_OFY:            .short 0
 D2G_TEX_OU:         .short 0
 D2G_TEX_OV:         .short 0
+                    .align 2
+D2G_ST_BIAS:        .word 0                  # soma em S e T (16 = meio texel: sprites amostram o centro do texel)
                     .align 3
 # Estado de textura mantido pelo RSP (comandos *W): janela na TMEM, imagem de textura, bancos de paleta 1..8
 D2G_PAL_KEYS:       .half 0,0,0,0,0,0,0,0     # CLUT de cada banco (0 = vazio)
@@ -103,6 +106,12 @@ D2G_Cmd_SetAlpha:
     sb a1, %lo(D2G_ALPHA)
     .endfunc
 
+    .func D2G_Cmd_SetBias
+D2G_Cmd_SetBias:
+    jr ra
+    sw a1, %lo(D2G_ST_BIAS)
+    .endfunc
+
     #############################################################
     # Sub-rotinas de vertice (s4 = vertice de destino; usam t8/t9)
     #
@@ -135,6 +144,8 @@ D2G_PutST:
     sll t9, t9, 5
     andi t9, t9, 0xFFFF          # T pode ser negativo: sem a mascara o sinal apagava o S
     or t8, t8, t9
+    lw t9, %lo(D2G_ST_BIAS)
+    add t8, t8, t9
     jr ra
     sw t8, 0x0C(s4)
     .endfunc

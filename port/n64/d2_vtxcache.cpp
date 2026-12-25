@@ -5,6 +5,7 @@
 // A conta e a mesma da projecao nativa (d2x_proj em port/compat/d2_xf.h): mesmos SXY/SZ/OTZ que o RTPT/RTPS dariam.
 // As versoes originais continuam no motor com o sufixo _orig (macro D2_VC_ORIG em d2_n64_compat.h) e sao descartadas no link.
 #include "driver2.h"
+extern "C" { extern int d2_zmode; }   // 1 = modo grafico N64 (perspectiva e z-buffer), 0 = PS1; so muda no menu
 #if defined(D2_ZBUFFER) && !defined(D2_WORLD_PERSP)
 #define D2_WORLD_PERSP 1   // predios precisam do caminho com profundidade por vertice para entrar no z-buffer
 #endif
@@ -369,13 +370,13 @@ static inline void cq_fill(D2CarGT3 *q)
 }
 extern "C" int d2_car_gt3q(void *prim, int sz)
 {
-	if (!cq_ok()) return sz;
+	if (!d2_zmode || !cq_ok()) return sz;
 	cq_fill((D2CarGT3 *)prim);
 	return (int)sizeof(D2CarGT3);
 }
 extern "C" int d2_car_ft3q(void *prim, int sz)
 {
-	if (!cq_ok() || (((POLY_FT3 *)prim)->code & 2)) return sz;
+	if (!d2_zmode || !cq_ok() || (((POLY_FT3 *)prim)->code & 2)) return sz;
 	const POLY_FT3 f = *(const POLY_FT3 *)prim;      // layout de 32 bytes -> o de GT3 (cor igual nos 3 vertices)
 	D2CarGT3 *q = (D2CarGT3 *)prim;
 	POLY_GT3 *g = &q->prim;
@@ -417,7 +418,7 @@ static int ground_packet(POLY_FT4 *prim, _pct *pc,
     return sizeof(POLY_FT4);
 #else
 #ifdef D2_ZBUFFER
-    if (prim->code == 0xBE || prim->code == 0x2E) return sizeof(POLY_FT4);      // semitransparente (sombra): ordem da OT, sem Z
+    if (d2_zmode) if (prim->code == 0xBE || prim->code == 0x2E) return sizeof(POLY_FT4);      // semitransparente (sombra): ordem da OT, sem Z
 #endif
     const unsigned near = d2xvp.h / 2 + 1;
     if (z0 < near || z1 < near || z2 < near || z3 < near ||
@@ -498,7 +499,7 @@ void Tile1x1(MODEL *model)
 
             const int bytes = ground_packetq(prims, &plotContext, A, B, C, D);
 #ifdef D2_ZBUFFER
-			if (bytes != (int)sizeof(POLY_FT4)) prims->tpage |= 0x8000;      // chao: grava Z sem testar
+			if (d2_zmode && bytes != (int)sizeof(POLY_FT4)) prims->tpage |= 0x8000;      // chao: grava Z sem testar
 #endif
 			addPrim(plotContext.ot + (Z >> 1) + ofse, prims);
 			plotContext.primptr += bytes;
@@ -663,14 +664,10 @@ static void draw_mesh(MVERTEX (*VSP)[5][5], int n, _pct *pc,
 			prim->clut = pc->clut;
 			prim->tpage = pc->tpage;
             pc->primptr = (char *)prim;
-#ifdef D2_ZBUFFER
-            const int bytes = ground_packet(prim, pc, z[mp[0]], z[mp[1]], z[mp[2]], z[mp[3]]);
-            if (bytes != (int)sizeof(POLY_FT4) && (pc->flags & D2_PLOT_GROUND)) prim->tpage |= 0x8000;
-#else
-            const int bytes = pc->flags & D2_PLOT_GROUND
+            const int bytes = (d2_zmode || (pc->flags & D2_PLOT_GROUND))
                 ? ground_packet(prim, pc, z[mp[0]], z[mp[1]], z[mp[2]], z[mp[3]])
                 : sizeof(POLY_FT4);
-#endif
+            if (d2_zmode && bytes != (int)sizeof(POLY_FT4) && (pc->flags & D2_PLOT_GROUND)) prim->tpage |= 0x8000;
 			addPrim(pc->ot + (zz >> 1), prim);
 			prim = (POLY_FT4 *)((char *)prim + bytes);
 		}
@@ -876,7 +873,7 @@ void PlotBuildingModel(MODEL *model, int rot, _pct *pc)
 			*(ushort *)&prims->u3 = uv2;
 
 			#ifdef D2_WORLD_PERSP
-			const int wb_ = ground_packetq(prims, pc, A, B, C, D);
+			const int wb_ = d2_zmode ? ground_packetq(prims, pc, A, B, C, D) : (int)sizeof(POLY_FT4);
 				D2_ZFLAT(model, polys, prims);
 			#else
 			const int wb_ = sizeof(POLY_FT4);
@@ -975,7 +972,7 @@ void PlotBuildingModelSubdivNxN(MODEL *model, int rot, _pct *pc, int n)
 				*(ushort *)&prims->u3 = uv2;
 
 				#ifdef D2_WORLD_PERSP
-				const int wb_ = ground_packetq(prims, pc, A, B, C, D);
+				const int wb_ = d2_zmode ? ground_packetq(prims, pc, A, B, C, D) : (int)sizeof(POLY_FT4);
 				D2_ZFLAT(model, polys, prims);
 				#else
 				const int wb_ = sizeof(POLY_FT4);
@@ -1106,7 +1103,7 @@ void PlotModelSubdivNxN(MODEL *model, int rot, _pct *pc, int n)
 				*(ushort *)&prims->u2 = uv3;
 				*(ushort *)&prims->u3 = uv2;
 				#ifdef D2_WORLD_PERSP
-				const int wb_ = ground_packetq(prims, pc, A, B, C, D);
+				const int wb_ = d2_zmode ? ground_packetq(prims, pc, A, B, C, D) : (int)sizeof(POLY_FT4);
 				D2_ZFLAT(model, polys, prims);
 				#else
 				const int wb_ = sizeof(POLY_FT4);
