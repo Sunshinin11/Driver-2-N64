@@ -239,6 +239,11 @@ void d2_read_buttons(uint16_t buttons[2])
         if (in.btn.c_left)                      buttons[i] |= MPAD_R2;
         if (in.btn.c_right)                     buttons[i] |= MPAD_SELECT;
     }
+#ifdef D2_BENCH_FOOT
+#ifndef D2_FOOT_AT
+#define D2_FOOT_AT 700
+#endif
+#endif
 #ifdef D2_BENCH_ROUTE
     {   // roteiro de medicao preso ao passo de logica (CameraCnt): mesma direcao nos mesmos passos em qualquer build,
         // assim duas ROMs com desempenho diferente percorrem a mesma cena (as entradas do harness ficam so para o menu)
@@ -301,6 +306,12 @@ void d2_read_buttons(uint16_t buttons[2])
                 else { turn = 0; segEnd += 60 + (int)(r % 40); }
             }
             buttons[0] = (turn == 3 ? (MPAD_SQUARE | MPAD_D_RIGHT) : MPAD_CROSS) | (turn == 1 ? MPAD_D_RIGHT : turn == 2 ? MPAD_D_LEFT : 0);
+#ifdef D2_BENCH_FOOT
+            {   // rota do Tanner a pe: para o carro (sem botoes), sai (cima + triangulo) e anda para frente com curvas, para exercitar o desenho do pedestre jogador
+                const int ph = cc - D2_FOOT_AT;
+                if (ph >= 0) buttons[0] = ph < 120 ? 0 : (ph < 170 ? (MPAD_D_UP | MPAD_TRIANGLE) : (ph < 230 ? 0 : (MPAD_D_UP | (((ph / 70) & 1) ? MPAD_D_LEFT : MPAD_D_RIGHT))));
+            }
+#endif
         }
         lastCc = cc;
     }
