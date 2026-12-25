@@ -84,7 +84,7 @@ extern "C" void d2_vp_begin(void)
 	}
 #endif
 	s_vpN = s_vpPos = s_vpUsed = s_vpGrps = s_vpGrpSynced = 0; s_vpOn = false;
-	s_vpH = d2xf.h; s_vpOfx = d2xf.ofx; s_vpOfy = d2xf.ofy;
+	s_vpH = d2xvp.h; s_vpOfx = d2xvp.ofx; s_vpOfy = d2xvp.ofy;
 	s_vpOk = s_vpH <= 0xffff;
 	if (!s_vpOk) return;
 	const unsigned int lim = (s_vpH >> 1) + 1;   // H < 2*sz  <=>  sz >= H/2 + 1
@@ -338,7 +338,7 @@ extern "C" void d2_vc_car_b3(unsigned int ix, unsigned int *xy, int *nclip, int 
 // camera (mesma regra do chao) o triangulo fica no pacote inteiro do PS1
 static inline bool cq_ok(void)
 {
-	const unsigned near = d2xf.h / 2 + 1;
+	const unsigned near = d2xvp.h / 2 + 1;
 	return s_cqE[0]->z >= near && s_cqE[1]->z >= near && s_cqE[2]->z >= near;
 }
 static inline void cq_fill(D2CarGT3 *q)
@@ -379,7 +379,7 @@ static int ground_packet(POLY_FT4 *prim, _pct *pc,
 #ifdef D2_DISABLE_GROUND_PERSPECTIVE
     return sizeof(POLY_FT4);
 #else
-    const unsigned near = d2xf.h / 2 + 1;
+    const unsigned near = d2xvp.h / 2 + 1;
     if (z0 < near || z1 < near || z2 < near || z3 < near ||
         PRIMTAB_SIZE - (pc->primptr - pc->current->primtab) <
             60000 + (int)sizeof(D2GroundQuad))
@@ -630,7 +630,7 @@ static void draw_mesh(MVERTEX (*VSP)[5][5], int n, _pct *pc,
 int d2_ground_single_ok(MVERTEX (*VSP)[5][5])
 {
 	vc_cam_load();
-	const unsigned int near = d2xf.h / 2 + 1;
+	const unsigned int near = d2xvp.h / 2 + 1;
 	int umin = 255, umax = 0, vmin = 255, vmax = 0;
 	s_ground_single_cached = 0;
 	s_ground_vsp = nullptr;

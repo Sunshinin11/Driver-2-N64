@@ -208,6 +208,25 @@ def register(P, R):
     R('Game/C/motion_c.c',
       r'D2XCam pcam; d2x_cam\(&pcam\);',
       'D2XCam pcam; d2x_cam_rt(&pcam, &workmatrix, (const int *)&pos1); /*d2x-cm*/')
+    # D2-B9 lote 13b: sprite shadow e HandleBirds sem estado
+    P('Game/C/draw.c', "\t\t\td2x_SetRotMatrix(&shadowMatrix);\n\t\t\td2x_cam_set_rot(&scam, &shadowMatrix); /*d2x-c7*/", "\t\t\td2x_cam_set_rot(&scam, &shadowMatrix); /*d2x-c7*/ /*d2x-ns*/")
+    P('Game/C/draw.c', "\t\t\td2x_SetRotMatrix(&face_camera);\n\t\t\td2x_cam_set_rot(&scam, &face_camera); /*d2x-c7*/", "\t\t\td2x_cam_set_rot(&scam, &face_camera); /*d2x-c7*/ /*d2x-ns*/")
+    P('Game/C/debris.c', "\td2x_SetRotMatrix(&identity);\n\n\tbright = 128;", "\t/*d2x-bd*/\n\n\tbright = 128;")
+    P('Game/C/debris.c', "\t\td2x_SetTransVector(&pos);\n\n\t\tif (pauseflag == 0 && pos.vz > 13500)", "\t\tD2XCam bdc; d2x_cam_mv(&bdc, &identity, &pos); /*d2x-bd*/\n\n\t\tif (pauseflag == 0 && pos.vz > 13500)")
+    P('Game/C/debris.c', "\t\td2x_ldv3(&vertPos[0], &vertPos[1], &vertPos[2]);\n\t\td2x_rtpt();\n\n\t\tprimptr = (POLY_FT4*)current->primptr;",
+      "\t\tint bx0, by0, bx1, by1, bx2, by2, bx3, by3; unsigned int bz0, bz1, bz2, bz3; /*d2x-bd*/\n\t\tD2X_PV(bdc, &vertPos[0], bx0, by0, bz0); D2X_PV(bdc, &vertPos[1], bx1, by1, bz1); D2X_PV(bdc, &vertPos[2], bx2, by2, bz2);\n\n\t\tprimptr = (POLY_FT4*)current->primptr;")
+    P('Game/C/debris.c', "\t\td2x_stsz(&z);\n\t\tif (z < 150)\n\t\t\tcontinue;\n\n\t\td2x_stsxy3(&primptr->x0, &primptr->x1, &primptr->x2);\n\n\t\td2x_ldv0(&vertPos[3]);\n\t\td2x_rtps();\n\n\t\td2x_stsxy(&primptr->x3);\n",
+      "\t\tz = (int)bz2; /*d2x-bd*/\n\t\tif (z < 150)\n\t\t\tcontinue;\n\n\t\tprimptr->x0 = (short)bx0; primptr->y0 = (short)by0; primptr->x1 = (short)bx1; primptr->y1 = (short)by1; primptr->x2 = (short)bx2; primptr->y2 = (short)by2;\n\n\t\tD2X_PV(bdc, &vertPos[3], bx3, by3, bz3);\n\t\tprimptr->x3 = (short)bx3; primptr->y3 = (short)by3;\n")
+    # D2-B9 lote 13c: ShowLight1 do chamador e AddRainDrops sem estado
+    P('Game/C/debris.c', "\tApply_Inv_CameraMatrix(&v1);\n\n\td2x_SetRotMatrix(&identity);\n\td2x_SetTransVector(&v1);\n\n\tShowLight1(", "\tApply_Inv_CameraMatrix(&v1);\n\n\t/*d2x-ns*/ ShowLight1(")
+    P('Game/C/debris.c', "\td2x_SetRotMatrix(&camera_matrix);\n\td2x_SetTransVector(&camera_position);\n\n\ti = 0;\n\twhile (i < count) ", "\tMATRIX rcm = camera_matrix; rcm.t[0] = camera_position.vx; rcm.t[1] = camera_position.vy; rcm.t[2] = camera_position.vz; /*d2x-rd*/\n\n\ti = 0;\n\twhile (i < count) ")
+    P('Game/C/debris.c', "\t\td2x_ldv0(&v);\n\t\td2x_rtv0tr();\n\n\t\trt = &gRain[RainIndex];", "\t\trt = &gRain[RainIndex]; /*d2x-rd*/")
+    P('Game/C/debris.c', "\t\td2x_stlvnl(&rt->position);\n\n\t\t// OBSOLETE DRIVER 1 CODE", "\t\td2x_rtv_tr3(&rcm, &v, (int*)&rt->position); /*d2x-rd*/\n\n\t\t// OBSOLETE DRIVER 1 CODE")
+    # D2-B9 lote 13: viewport (ofx/ofy/h) em d2xvp, fora do modelo de registradores
+    P('PsyCross/src/psx/LIBGTE.C', "\td2xf.h = 1000;\n\td2xf.dqa = -98;\n\td2xf.dqb = 340;\n\td2xf.ofx = 0;\n\td2xf.ofy = 0;\n",
+      "\td2xf.h = 1000;\n\td2xf.dqa = -98;\n\td2xf.dqb = 340;\n\td2xf.ofx = 0;\n\td2xf.ofy = 0;\n\td2xvp.h = 1000; d2xvp.ofx = 0; d2xvp.ofy = 0; /*d2x-vp*/\n")
+    P('PsyCross/src/psx/LIBGTE.C', "\td2xf.ofx = (ofx << 16);\n\td2xf.ofy = (ofy << 16);\n", "\td2xf.ofx = (ofx << 16);\n\td2xf.ofy = (ofy << 16);\n\td2xvp.ofx = (ofx << 16); d2xvp.ofy = (ofy << 16); /*d2x-vp*/\n")
+    P('PsyCross/src/psx/LIBGTE.C', "\td2xf.h = (unsigned short)h;\n", "\td2xf.h = (unsigned short)h;\n\td2xvp.h = (unsigned short)h; /*d2x-vp*/\n")
     # D2-B9 lote 12: ApplyMatrix/ApplyMatrixSV como conta pura; RenderModel(NULL) herda a camera explicita; sem SetRotMatrix/SetTransVector nos sites com camera local
     P('PsyCross/src/psx/LIBGTE.C',
       "#if 1\n\t// correct Psy-Q implementation\n\td2x_SetRotMatrix(m);\n\td2x_ldv0(v0);\n\td2x_rtv0();\n\td2x_stlvnl(v1);\n#else",

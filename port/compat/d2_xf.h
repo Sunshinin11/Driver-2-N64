@@ -20,11 +20,13 @@ typedef struct D2XF
 	unsigned short sz[4]; unsigned short otz;    /* Z de tela, fila de 4, e Z medio */
 	unsigned char rgbc[4]; unsigned char rgb[3][4]; /* cor de entrada e fila de cores (r,g,b,code) */
 } D2XF;
+/* viewport (offset de tela 16.16 e distancia de projecao) fora do modelo de registradores: quem monta a camera le daqui */
+typedef struct D2XVP { int ofx, ofy; unsigned int h; } D2XVP;
 
 #ifdef __cplusplus
-extern "C" { extern D2XF d2xf; extern const unsigned char d2_unr_table[257]; }
+extern "C" { extern D2XF d2xf; extern D2XVP d2xvp; extern const unsigned char d2_unr_table[257]; }
 #else
-extern D2XF d2xf; extern const unsigned char d2_unr_table[257];
+extern D2XF d2xf; extern D2XVP d2xvp; extern const unsigned char d2_unr_table[257];
 #endif
 
 #define D2X_AI static inline __attribute__((always_inline))
@@ -42,7 +44,7 @@ D2X_AI void d2x_SetTransVector(const void *v) { const int *t = (const int *)v; d
 D2X_AI void d2x_SetLightMatrix(const void *m) { d2x_ld_mat(d2xf.light, m); }
 D2X_AI void d2x_SetColorMatrix(const void *m) { d2x_ld_mat(d2xf.color, m); }
 D2X_AI void d2x_SetBackColor(int r, int g, int b) { d2xf.bk[0] = r << 4; d2xf.bk[1] = g << 4; d2xf.bk[2] = b << 4; }
-D2X_AI void d2x_SetGeomOffset(int x, int y) { d2xf.ofx = x << 16; d2xf.ofy = y << 16; }
+D2X_AI void d2x_SetGeomOffset(int x, int y) { d2xf.ofx = x << 16; d2xf.ofy = y << 16; d2xvp.ofx = x << 16; d2xvp.ofy = y << 16; }
 D2X_AI void d2x_ReadColorMatrix(void *m) { d2x_st_mat(m, d2xf.color); int *t = (int *)((char *)m + 20); t[0] = d2xf.fc[0]; t[1] = d2xf.fc[1]; t[2] = d2xf.fc[2]; }
 D2X_AI void d2x_ReadLightMatrix(void *m) { d2x_st_mat(m, d2xf.light); int *t = (int *)((char *)m + 20); t[0] = d2xf.bk[0]; t[1] = d2xf.bk[1]; t[2] = d2xf.bk[2]; }
 D2X_AI void d2x_ldfc(const void *p) { const int *t = (const int *)p; d2xf.fc[0] = t[0]; d2xf.fc[1] = t[1]; d2xf.fc[2] = t[2]; }
@@ -103,7 +105,7 @@ D2X_AI void d2x_cam(D2XCam *c)
 	c->r21 = d2xf.rot[1][0]; c->r22 = d2xf.rot[1][1]; c->r23 = d2xf.rot[1][2];
 	c->r31 = d2xf.rot[2][0]; c->r32 = d2xf.rot[2][1]; c->r33 = d2xf.rot[2][2];
 	c->tx = (long long)d2xf.tr[0] << 12; c->ty = (long long)d2xf.tr[1] << 12; c->tz = (long long)d2xf.tr[2] << 12;
-	c->ofx = d2xf.ofx; c->ofy = d2xf.ofy; c->h = d2xf.h;
+	c->ofx = d2xvp.ofx; c->ofy = d2xvp.ofy; c->h = d2xvp.h;
 }
 /* projeta um vertice; devolve sx/sy/sz/h e MAC1..3 */
 D2X_AI void d2x_proj(const D2XCam *c, int vx, int vy, int vz, int *sx, int *sy, unsigned int *psz, unsigned int *ph, int *pa1, int *pa2, int *pa3)

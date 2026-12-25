@@ -100,13 +100,13 @@ static inline void d2x_cam_rt(D2XCam *c, const void *m, const int *t)
 {
 	d2x_cam_set_rot(c, m);
 	c->tx = (long long)t[0] << 12; c->ty = (long long)t[1] << 12; c->tz = (long long)t[2] << 12;
-	c->ofx = d2xf.ofx; c->ofy = d2xf.ofy; c->h = d2xf.h;
+	c->ofx = d2xvp.ofx; c->ofy = d2xvp.ofy; c->h = d2xvp.h;
 }
 /* camera local so com o viewport (H, offset de tela): a rotacao e a translacao entram depois (Apply_InvCamera, RenderModel etc.) */
 static inline void d2x_cam_vp(D2XCam *c)
 {
 	c->r11 = c->r12 = c->r13 = c->r21 = c->r22 = c->r23 = c->r31 = c->r32 = c->r33 = 0; c->tx = c->ty = c->tz = 0;
-	c->ofx = d2xf.ofx; c->ofy = d2xf.ofy; c->h = d2xf.h;
+	c->ofx = d2xvp.ofx; c->ofy = d2xvp.ofy; c->h = d2xvp.h;
 }
 /* camera atual do desenho: a explicita (d2_drawcam) quando ha, senao o estado antigo */
 static inline void d2x_cam_get(D2XCam *c) { if (d2_drawcam) *c = *d2_drawcam; else d2x_cam(c); }
