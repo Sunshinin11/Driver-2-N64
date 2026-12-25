@@ -34,6 +34,11 @@ void d2_play_intro_logo(void)
     const color_t RED = RGBA32(221, 46, 26, 255);
     const color_t WHITE = RGBA32(255, 255, 255, 255);
 
+    // ordem importa: primeiro o que fica para sempre na RAM (rdpq), depois as telas grandes, depois as imagens. Assim tudo o que sai
+    // no fim estava no topo do heap e nao sobra buraco (o menu precisa de duas telas de 640x480 seguidas)
+    rdpq_init();
+    display_close();
+    display_init(RESOLUTION_640x480, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
     sprite_t *d1 = sprite_load("rom:/intro/dragon1.sprite");
     sprite_t *d2 = sprite_load("rom:/intro/dragon2.sprite");
     sprite_t *d3 = sprite_load("rom:/intro/dragon3.sprite");
@@ -43,11 +48,11 @@ void d2_play_intro_logo(void)
         if (d2) sprite_free(d2);
         if (d3) sprite_free(d3);
         if (d4) sprite_free(d4);
+        display_close();
+        display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
         return;
     }
 
-    display_init(RESOLUTION_640x480, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
-    rdpq_init();
     const float kx = (float)display_get_width() / 640.0f, ky = (float)display_get_height() / 480.0f;
 #define SXF(v) ((float)(v) * kx)
 #define SYF(v) ((float)(v) * ky)
@@ -140,9 +145,10 @@ void d2_play_intro_logo(void)
     }
 
     rspq_wait();
-    display_close();
     sprite_free(d1);
     sprite_free(d2);
     sprite_free(d3);
     sprite_free(d4);
+    display_close();
+    display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
 }

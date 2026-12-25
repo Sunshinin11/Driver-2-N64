@@ -1298,6 +1298,7 @@ extern "C" void d2_audio_pump(void);
 // se nao couber, fica (e continua) em 320x240. Chamado no inicio do quadro e antes da carga da fase.
 static bool s_hires, s_hiresFailed;
 static inline bool ensure_slots(void);
+extern "C" void d2_mixer_compact(void);
 extern "C" void d2_display_set(int hires)
 {
 #ifndef D2_NO_HIRES_FE   // 640x240 = 2 telas de 300 KB (512x480 nao cabe: precisa de 2 blocos contiguos de 480 KB)
@@ -1310,6 +1311,7 @@ extern "C" void d2_display_set(int hires)
     bool ok = false; int feH = 240;
     if (hires)
     {
+        d2_mixer_compact();
         // as telas precisam de blocos CONTIGUOS (~480 KB cada): o total livre nao basta (heap fragmentado), entao testa
         // alocando de verdade (mais uma margem para o menu) e so chama display_init, que aborta sem memoria, se couber
         for (int h = 480; h >= 240 && !ok; h -= 240)
@@ -1326,7 +1328,7 @@ extern "C" void d2_display_set(int hires)
         }
         if (!ok) s_hiresFailed = true;
 #ifdef D2_MEAS
-        { struct mallinfo mi = mallinfo(); debugf("[disp] h=%d livre_arena=%d arena=%d\n", feH, (int)mi.fordblks, (int)mi.arena); }
+        { struct mallinfo mi = mallinfo(); extern void *sbrk(int); debugf("[disp] h=%d livre_arena=%d arena=%d usado=%d topo=%p blocos=%d\n", feH, (int)mi.fordblks, (int)mi.arena, (int)mi.uordblks, sbrk(0), (int)mi.ordblks); }
 #endif
     }
     if (!ok) display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
@@ -1348,6 +1350,8 @@ extern "C" void d2_display_set(int hires)
     (void)hires;
 #endif
 }
+// cache de texturas (264 KB) reservado no comeco do main: fica embaixo no heap e nao parte ao meio o espaco das telas de 640x480
+extern "C" void d2_tex_reserve(void) { ensure_slots(); }
 // antes de um video: tela de 320x240 e sem Z; o proximo quadro do jogo reabre o que precisar
 extern "C" void d2_video_ram_release(void)
 {
@@ -1422,6 +1426,9 @@ char PsyX_BeginScene(void)
     s_busyPipe = 1; s_busyTmem = 1; s_busyTile = 0xFF;   // A1: conservador no comeco do quadro
     uint8_t r = 0, g = 0, b = 0;
     if (activeDrawEnv.isbg) { r = activeDrawEnv.r0; g = activeDrawEnv.g0; b = activeDrawEnv.b0; }
+#ifdef D2_TEST_HOLES   // teste: fundo rosa, aparece onde a pista e os predios nao fecham
+    r = 255; g = 0; b = 255;
+#endif
     rdpq_set_mode_fill(RGBA32(r, g, b, 255));
     rdpq_fill_rectangle(0, 0, SCREEN_W, SCREEN_H);
     d2_drawn();
@@ -2241,6 +2248,7 @@ int d2_direct_poly_i(P_TAG *tag);
 int d2_direct_poly(P_TAG *tag);
 int d2_direct_poly_c(P_TAG *tag, int code);
 // quad texturizado de 4 bits (pagina em x >= 512): o RSP monta os dois triangulos, com 7 palavras de comando em vez de ~30 escritas pela CPU
+static uint32_t s_fat;   // bit 14 da pagina no quad atual do caminho generico (ver D2_FAT)
 static bool rsp_ft4(const short *xs, const short *ys, const unsigned char *us, const unsigned char *vs, int tpage, int clut, uint32_t col, int ofx, int ofy, int alpha = 255);
 // Quads com extensao de UV > 64 texels nao cabem na janela CI4 64x64: divide em grade bilinear (ns x nt) em que cada celula cabe
 // na janela e envia cada uma ao RSP (antes iam todos para o caminho da CPU: tri_core + rdpq_triangle_rsp). Vertices compartilhados
@@ -2339,11 +2347,11 @@ static bool rsp_ft4(const short *xs, const short *ys, const unsigned char *us, c
         static const unsigned short step[6] = { 0, 32767, 16383, 10922, 8191, 6553 };
 #define D2_XY8(i) (((uint32_t)(uint16_t)(xs[i] << 3) << 16) | (uint16_t)(ys[i] << 3))
 #define D2_UV8(i) (((uint32_t)us[i] << 19) | ((uint32_t)vs[i] << 3))
-        rspq_write(s_d2gpuOvl, D2G_CMD_SPLITW, col, ((uint32_t)(tpage & 31) << 16) | d2_pal_key(clut), ((uint32_t)step[ns] << 16) | step[nt],
+        rspq_write(s_d2gpuOvl, D2G_CMD_SPLITW, col, ((uint32_t)((tpage & 31) | s_fat) << 16) | d2_pal_key(clut), ((uint32_t)step[ns] << 16) | step[nt],
                    D2_XY8(0), D2_UV8(0), D2_XY8(1), D2_UV8(1), D2_XY8(2), D2_UV8(2), D2_XY8(3), D2_UV8(3), 0);
     }
     else
-    rspq_write(s_d2gpuOvl, D2G_CMD_POLY_FT4W, col, D2_XYW(0), D2_UVW(0, d2_pal_key(clut)), D2_XYW(1), D2_UVW(1, tpage & 0xFFFF),
+    rspq_write(s_d2gpuOvl, D2G_CMD_POLY_FT4W, col, D2_XYW(0), D2_UVW(0, d2_pal_key(clut)), D2_XYW(1), D2_UVW(1, (tpage & 0x1FF) | s_fat),
                D2_XYW(2), D2_UVW(2, (umin << 8) | vmin), D2_XYW(3), D2_UVW(3, (uw << 8) | vh));
     d2w_done(false);
     d2_drawn();
@@ -2915,6 +2923,9 @@ static inline __attribute__((always_inline)) bool d2w_poly(const uint32_t *w, co
     { s_rspOfx = ofx; s_rspOfy = ofy; rspq_write(s_d2gpuOvl, D2G_CMD_SET_OFFSET, 0, ((uint32_t)(int16_t)ofx << 16) | ((uint32_t)(int16_t)ofy & 0xFFFF)); }
 #define D2_SHW(c) (((uint32_t)s_shadeLut[(c) >> 24] << 16) | ((uint32_t)s_shadeLut[((c) >> 16) & 255] << 8) | s_shadeLut[((c) >> 8) & 255])
     const uint32_t c0 = w[0], col = semi ? scol : D2_SHW(c0), uvc = (t0 & 0xFFFF0000u) | d2_pal_key(t0 & 0xFFFF), mn = (uint32_t)((u0 << 8) | v0);
+    // peca do cenario (chao, calcadas, predios): bit 14 da pagina (D2_FAT, d2_ground.h). O RSP leva as bordas da direita e de baixo um pixel
+    // para fora e fecha as frestas entre pecas vizinhas; transparente nao, porque a sobreposicao apareceria
+    const uint32_t t1f = semi ? t1 & ~(uint32_t)D2_FAT : t1;
     if (quad)
     {
         if (s_rspAlpha != salpha) { s_rspAlpha = salpha; rspq_write(s_d2gpuOvl, D2G_CMD_SET_ALPHA, 0, (uint32_t)salpha); }
@@ -2922,10 +2933,10 @@ static inline __attribute__((always_inline)) bool d2w_poly(const uint32_t *w, co
         {
 #define D2_X8(a) (((a) & 0x1FFF0000u) << 3 | (((a) & 0x1FFFu) << 3))
 #define D2_T8(t) ((((t) >> 24) << 19) | ((((t) >> 16) & 255) << 3))
-            rspq_write(s_d2gpuOvl, D2G_CMD_SPLITW, col, ((uint32_t)(t1 & 31) << 16) | (uvc & 0xFFFF), (uint32_t)step,
+            rspq_write(s_d2gpuOvl, D2G_CMD_SPLITW, col, ((uint32_t)(t1f & (31 | D2_FAT)) << 16) | (uvc & 0xFFFF), (uint32_t)step,
                        D2_X8(a0), D2_T8(t0), D2_X8(a1), D2_T8(t1), D2_X8(a2), D2_T8(t2), D2_X8(a3), D2_T8(t3), 0);
         }
-        else rspq_write(s_d2gpuOvl, D2G_CMD_POLY_FT4W, col, a0, uvc, a1, t1, a2, (t2 & 0xFFFF0000u) | mn, a3, (t3 & 0xFFFF0000u) | (uint32_t)((uw << 8) | vh));
+        else rspq_write(s_d2gpuOvl, D2G_CMD_POLY_FT4W, col, a0, uvc, a1, t1f, a2, (t2 & 0xFFFF0000u) | mn, a3, (t3 & 0xFFFF0000u) | (uint32_t)((uw << 8) | vh));
         s_triCount += 2; s_texTriCount += 2;
     }
     else
@@ -3084,7 +3095,7 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
 #endif
     if (__builtin_expect(tag->code == D2_CARQ_CODE, 0) && getlen(tag) == D2_GROUND_WORDS) return d2_car_persp_draw((D2CarGT3 *)tag);
     if (__builtin_expect(s_perspOn, 0) && !((tag->code == D2_GROUND_CODE || tag->code == D2_GROUNDQ_CODE) && getlen(tag) == D2_GROUND_WORDS)) persp_off();
-    if (__builtin_expect(tag->code == 0xB3 || tag->code == D2_FT4_CODE || tag->code == 0x2C, 1)) { s_nFt4++; if (d2w_ft4((const POLY_FT4 *)tag)) return 9; return d2_native_ft4((POLY_FT4*)tag); }
+    if (__builtin_expect(tag->code == 0xB3 || tag->code == D2_FT4_CODE || tag->code == 0x2C, 1)) { s_nFt4++; if (d2w_ft4((const POLY_FT4 *)tag)) return 9; s_fat = ((const POLY_FT4 *)tag)->tpage & D2_FAT; const int r_ = d2_native_ft4((POLY_FT4*)tag); s_fat = 0; return r_; }
     if (__builtin_expect(tag->code == D2_CARGT3_CODE, 1)) {   // triangulo gouraud de carro (pacote proprio, 0xB7)
         s_nDirect++;
         if (d2w_gt3((const POLY_GT3 *)tag)) return 9;

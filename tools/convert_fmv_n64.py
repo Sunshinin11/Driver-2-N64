@@ -9,6 +9,31 @@ MOVIE = re.compile(r"DRIVER2/FMV/\d+/RENDER(\d+)\.STR$", re.IGNORECASE)
 SECTOR_SIZE = 2352
 
 
+def nal_units(data):
+    starts = [m.start() for m in re.finditer(b"\x00\x00\x01", data)]
+    starts = [p - 1 if p and data[p - 1] == 0 else p for p in starts]
+    return [data[a:b] for a, b in zip(starts, starts[1:] + [len(data)])]
+
+
+def with_slice_size(data):
+    """Grava no comeco do video o tamanho da maior fatia (SEI "LDSZ" da libdragon, h264.c). Sem ele o tocador estima pelo que ja
+    viu: depois de uma cena parada, um quadro grande chegava cortado no fim do buffer e o jogo parava ("h264 status error")."""
+    units = nal_units(data)
+    biggest = max(map(len, units)) + 16
+    if biggest > 60000:
+        raise ValueError(f"H.264 slice too large for the 64 KB player buffer: {biggest}")
+    payload = b"LIBDRAGON" + bytes(7) + b"LDSZ" + bytes([1]) + biggest.to_bytes(4, "big")
+    rbsp = bytes([6, 5, len(payload)]) + payload + b"\x80"
+    nal, zeros = bytearray(b"\x00\x00\x00\x01"), 0
+    for byte in rbsp:
+        if zeros >= 2 and byte <= 3:
+            nal.append(3); zeros = 0
+        nal.append(byte)
+        zeros = zeros + 1 if byte == 0 else 0
+    first_slice = next(i for i, u in enumerate(units) if u.lstrip(b"\x00")[1] & 31 in (1, 5))
+    return b"".join(units[:first_slice]) + bytes(nal) + b"".join(units[first_slice:])
+
+
 def convert_fmv(disc, sector_size, files, output, selection):
     if sector_size != SECTOR_SIZE:
         raise ValueError("FMV requires a raw disc image with 2352-byte sectors")
@@ -64,6 +89,6 @@ def convert_fmv(disc, sector_size, files, output, selection):
                                          os.environ.get("D2_FMV_AR", "16000"), str(audio)], check=True)
                 subprocess.run([audioconv, "--wav-compress", os.environ.get("D2_FMV_ACOMP", "ulc,quality=45"), "-o", str(output), str(audio)],
                                check=True)
-            video.write_bytes(encoded.read_bytes())
+            video.write_bytes(with_slice_size(encoded.read_bytes()))
             found.add(number)
     return found

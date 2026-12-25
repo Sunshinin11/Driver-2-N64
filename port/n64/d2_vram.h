@@ -78,7 +78,9 @@ static inline void d2_vram_wr(int x, int y, unsigned short v)
     x &= 1023; y &= 511;
     if (v) D2_FBT("W", x, y, v); else D2_FBT("Z", x, y, v);
     const unsigned int s = d2_clut_map[(y << 6) | (x >> 4)];
-    if (s) { d2_clut_pool[s - 1][x & 15] = v; return; }
+    // celula de paleta: grava no pool E na VRAM. Uma imagem carregada por cima das paletas da fase (fundo do menu ao voltar do jogo) e
+    // lida direto da VRAM pelo RDP; antes, esses trechos ficavam com o conteudo antigo (linhas de sujeira no fundo)
+    if (s) d2_clut_pool[s - 1][x & 15] = v;
     if (x >= 512) d2_vramR[(y << 9) + x - 512] = d2_vconv(v);
     else if (x >= D2_LC_X0) d2_vramLc[y * D2_LC_W + x - D2_LC_X0] = d2_vconv(v);
     else if (d2_vramFb || v) d2_fb_get()[y * D2_LC_X0 + x] = d2_vconv(v);

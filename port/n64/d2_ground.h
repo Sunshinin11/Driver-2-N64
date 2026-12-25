@@ -3,6 +3,13 @@
 // Private ordering-table packet. The first nine words are a normal FT4.
 enum { D2_GROUND_CODE = 0xB4, D2_GROUNDQ_CODE = 0xB5, D2_CARQ_CODE = 0xB6, D2_CARGT3_CODE = 0xB7, D2_CARFT3_CODE = 0xB8, D2_CARF3_CODE = 0xB9, D2_FT4_CODE = 0xBC, D2_FT4S_CODE = 0xBE, D2_GROUND_WORDS = 11, D2_PLOT_GROUND = 1 << 5 };
 
+// bit livre da pagina de textura: quad do cenario, com as bordas um pixel para fora no RSP (rsp_d2gpu.S, D2G_FillQuad)
+#ifdef D2_NO_FAT
+#define D2_FAT 0
+#else
+#define D2_FAT 0x4000
+#endif
+
 struct D2GroundQuad {
     POLY_FT4 prim;
     unsigned short depth[4];

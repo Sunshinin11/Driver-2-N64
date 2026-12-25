@@ -64,6 +64,8 @@ D2G_VTX_GROUND:
     # divisao de quads grandes (D2G_Cmd_SplitW): fracao da celula atual; FT < 0 = nenhuma divisao em andamento
 D2G_SPL_FT:         .half -1
 D2G_SPL_FS:         .half 0
+                    .align 2
+D2G_RET:            .word 0
 
     .bss
     .align 4
@@ -184,8 +186,65 @@ D2G_FillQuad:
     move a0, t6
     jal D2G_PutST
     andi a0, t4, 0xFFFF
-    jr t7
+    # Fecha frestas: v1 quartos de pixel (0 = nada) para a direita e para baixo, as bordas que o RDP nao pinta. Pecas vizinhas do cenario
+    # arredondam os cantos cada uma por si e, onde uma borda encosta em duas menores, sobrava um fio de 1 pixel mostrando o ceu.
+    # Cada canto compara so com o canto oposto, por eixo: assim duas pecas que dividem um canto o movem do mesmo jeito.
     addiu s4, s4, -0x60
+    mtc2 v1, $v20.e0
+    llv $v16.e0, 0x00,s4
+    llv $v17.e0, 0x20,s4
+    llv $v18.e0, 0x40,s4
+    llv $v19.e0, 0x60,s4
+    vsubc $v21, $v16, $v19       # v0 - v3
+    vsubc $v22, $v17, $v18       # v1 - v2
+    vch $v21, $v21, $v20.e0      # limita a +-v1
+    vch $v22, $v22, $v20.e0
+    vge $v23, $v21, vzero
+    vge $v24, $v22, vzero
+    vaddc $v16, $v16, $v23
+    vaddc $v17, $v17, $v24
+    vsubc $v23, $v23, $v21
+    vsubc $v24, $v24, $v22
+    vaddc $v19, $v19, $v23
+    vaddc $v18, $v18, $v24
+    slv $v16.e0, 0x00,s4
+    slv $v17.e0, 0x20,s4
+    slv $v18.e0, 0x40,s4
+    jr t7
+    slv $v19.e0, 0x60,s4
+    .endfunc
+
+    #############################################################
+    # D2G_QuadBind: parte comum de PolyFT4W e GroundW. s2 = inicio do comando, v0 / s1 = modos do Bind. Prende a textura e carrega
+    # t0 = cor, a1 a2 a3 t6 = XY, t5 t4 = UV, v1 = pagina (bit 14 = peca do cenario)
+    #############################################################
+    .func D2G_QuadBind
+D2G_QuadBind:
+    sw ra, %lo(D2G_RET)
+    lhu t0, 26(s2)
+    lhu a3, 34(s2)
+    lhu a1, 18(s2)
+    lhu a2, 10(s2)
+    sll t0, t0, 16
+    jal D2G_Bind
+    or a3, a3, t0
+    lw ra, %lo(D2G_RET)
+    lw t0, 0(s2)
+    lw a1, 4(s2)
+    lw a2, 12(s2)
+    lw a3, 20(s2)
+    lw t6, 28(s2)
+    lhu t5, 8(s2)
+    lhu t1, 16(s2)
+    lhu t4, 24(s2)
+    lhu t2, 32(s2)
+    lhu v1, 18(s2)
+    sll t0, t0, 8
+    sll t5, t5, 16
+    or t5, t5, t1
+    sll t4, t4, 16
+    jr ra
+    or t4, t4, t2
     .endfunc
 
     #############################################################
@@ -193,22 +252,27 @@ D2G_FillQuad:
     # D2G_SendTri: triangulo 0-1-2    D2G_SendQuad: triangulos 0-1-2 mais 1-3-2
     # RDPQ_Triangle_Send_Async preserva s4/s7 (usa t0-t6, a0-a3, s3, v0, fp).
     #############################################################
-    .func D2G_SendQuad
-D2G_SendQuad:
+    .func D2G_SendOne
+D2G_SendOne:
+    move s2, ra
     lbu t7, %lo(D2G_OUTPUT_OFFSET)
     li sp, %lo(RSPQ_Loop)
     move a0, s7
     move a1, s4
-    addiu a2, s4, 0x20
-    addiu a3, s4, 0x40
     li v0, 2
     jal RDPQ_Triangle_Send_Async
     addi s3, t7, %lo(D2G_OUTPUT_BUFFER)
     xor t7, 0xB0
+    jr s2
     sb t7, %lo(D2G_OUTPUT_OFFSET)
+    .endfunc
+
+    .func D2G_SendQuad
+D2G_SendQuad:
+    addiu a2, s4, 0x20
+    jal D2G_SendOne
+    addiu a3, s4, 0x40
     addiu s4, s4, 0x20          # segundo triangulo: (1, 3, 2) = s4+0x20, s4+0x60, s4+0x40
-    move a0, s7
-    move a1, s4
     addiu a2, s4, 0x40
     j D2G_SendTri2
     addiu a3, s4, 0x20
@@ -216,18 +280,11 @@ D2G_SendQuad:
 
     .func D2G_SendTri
 D2G_SendTri:
-    move a0, s7
-    move a1, s4
     addiu a2, s4, 0x20
     addiu a3, s4, 0x40
 D2G_SendTri2:
-    lbu t7, %lo(D2G_OUTPUT_OFFSET)
-    li sp, %lo(RSPQ_Loop)
-    li v0, 2
-    jal RDPQ_Triangle_Send_Async
-    addi s3, t7, %lo(D2G_OUTPUT_BUFFER)
-    xor t7, 0xB0
-    sb t7, %lo(D2G_OUTPUT_OFFSET)
+    jal D2G_SendOne
+    nop
 #ifndef D2_ZBUFFER
     lh t1, %lo(D2G_SPL_FT)
     bgez t1, D2G_SplitNext
@@ -273,8 +330,7 @@ D2G_Cmd_PolyF4:
     lw t6, CMD_ADDR(16, 20)
     sll t0, a0, 8
     ori t0, t0, 0xFF
-    li t5, 0
-    li t4, 0
+    li v1, 0
     jal D2G_FillQuad
     li s4, %lo(D2G_VTX_BUFFER)
     j D2G_SendQuad
@@ -289,6 +345,7 @@ D2G_GT3Body:
     ori s2, s2, 0xFF
     sll t0, a0, 8
     ori t0, t0, 0xFF
+    li v1, 0
     jal D2G_FillQuad             # (o 4o vertice nao e usado)
     li s4, %lo(D2G_VTX_BUFFER)
     sw s1, 0x28(s4)
@@ -367,6 +424,7 @@ D2G_WinAxis:
     .func D2G_Bind
 D2G_Bind:
     move s7, ra
+    andi a1, a1, 31
     li s0, %lo(RDPQ_CMD_STAGING)
     li fp, 0                     # fp = 1 depois dos SYNCs deste lote
 
@@ -602,30 +660,11 @@ D2G_Cmd_PolyFT4W:
     li s1, 0
 #endif
     li v0, 0
-    lhu t0, CMD_ADDR(26, 36)
-    lhu a3, CMD_ADDR(34, 36)
-    lhu a1, CMD_ADDR(18, 36)
-    lhu a2, CMD_ADDR(10, 36)
-    sll t0, t0, 16
-    or a3, a3, t0
-    jal D2G_Bind
-    andi a1, a1, 31
-    lw t0, CMD_ADDR(0, 36)
-    lw a1, CMD_ADDR(4, 36)
-    lw a2, CMD_ADDR(12, 36)
-    lw a3, CMD_ADDR(20, 36)
-    lw t6, CMD_ADDR(28, 36)
-    lhu t5, CMD_ADDR(8, 36)
-    lhu t1, CMD_ADDR(16, 36)
-    lhu t4, CMD_ADDR(24, 36)
-    lhu t2, CMD_ADDR(32, 36)
-    sll t5, t5, 16
-    or t5, t5, t1
-    sll t4, t4, 16
-    or t4, t4, t2
+    jal D2G_QuadBind
+    addiu s2, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) - 36
 D2G_FT4Tail:
-    sll t0, t0, 8
     lbu s3, %lo(D2G_ALPHA)       # 0xFF para quads opacos
+    srl v1, v1, 12               # peca do cenario: 4 = um pixel para fora
     or t0, t0, s3
     jal D2G_FillQuad
     li s4, %lo(D2G_VTX_BUFFER)
@@ -650,9 +689,8 @@ D2G_Cmd_PolyGT3W:
     sll a3, a3, 16
     sll t0, t0, 8
     or a3, a3, t0
-    or a3, a3, t1
     jal D2G_Bind
-    andi a1, a1, 31
+    or a3, a3, t1
     lw a0, CMD_ADDR(0, 36)
     lw a1, CMD_ADDR(4, 36)
     lw a2, CMD_ADDR(16, 36)
@@ -673,34 +711,16 @@ D2G_Cmd_PolyGT3W:
     .func D2G_Cmd_GroundW
 D2G_Cmd_GroundW:
     lui v0, 0x0008
-    lhu t0, CMD_ADDR(26, 60)
-    lhu a3, CMD_ADDR(34, 60)
-    lhu a1, CMD_ADDR(18, 60)
-    lhu a2, CMD_ADDR(10, 60)
-    sll t0, t0, 16
-    or a3, a3, t0
 #ifdef D2_ZBUFFER
-    srl s1, a1, 11               # bit 15 da pagina = chao: grava sem testar (faixas e remendos sao coplanares)
+    lhu s1, CMD_ADDR(18, 60)
+    srl s1, s1, 11               # bit 15 da pagina = chao: grava sem testar (faixas e remendos sao coplanares)
     andi s1, s1, 0x10
     xori s1, s1, 0x30
 #endif
-    jal D2G_Bind
-    andi a1, a1, 31
-    lw t0, CMD_ADDR(0, 60)
-    lw a1, CMD_ADDR(4, 60)
-    lw a2, CMD_ADDR(12, 60)
-    lw a3, CMD_ADDR(20, 60)
-    lw t6, CMD_ADDR(28, 60)
-    lhu t5, CMD_ADDR(8, 60)
-    lhu t1, CMD_ADDR(16, 60)
-    lhu t4, CMD_ADDR(24, 60)
-    lhu t2, CMD_ADDR(32, 60)
-    sll t0, t0, 8
+    jal D2G_QuadBind
+    addiu s2, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) - 60
     ori t0, t0, 0xFF
-    sll t5, t5, 16
-    or t5, t5, t1
-    sll t4, t4, 16
-    or t4, t4, t2
+    li v1, 4                     # chao: sempre peca do cenario
     jal D2G_FillQuad
     li s4, %lo(D2G_VTX_GROUND)
     addiu t5, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 36 - 60    # 1/W do vertice 0
@@ -763,9 +783,8 @@ D2G_Cmd_PolyGT3Z:
     sll a3, a3, 16
     sll t0, t0, 8
     or a3, a3, t0
-    or a3, a3, t1
     jal D2G_Bind
-    andi a1, a1, 31
+    or a3, a3, t1
     lw t0, CMD_ADDR(0, 56)
     lw a1, CMD_ADDR(4, 56)
     lw a2, CMD_ADDR(16, 56)
@@ -784,6 +803,7 @@ D2G_Cmd_PolyGT3Z:
     sll t0, t0, 8
     ori t0, t0, 0xFF
     li t6, 0
+    li v1, 0
     jal D2G_FillQuad
     li s4, %lo(D2G_VTX_GROUND)
     sw s1, 0x28(s4)
@@ -865,6 +885,8 @@ D2G_SplitCell:
     jal D2G_Bind
     li v0, 0
     lw t0, CMD_ADDR(0, 48)
+    lhu v1, CMD_ADDR(4, 48)
+    sll t0, t0, 8
     lw a1, %lo(D2G_SPL_XY) + 0x00
     lw a2, %lo(D2G_SPL_XY) + 0x08
     lw a3, %lo(D2G_SPL_XY) + 0x10
@@ -891,9 +913,6 @@ D2G_SplitNext:
 #endif
 
 RDPQ_Triangle_Cull:
-    jr ra
-    nop
-
 RDPQ_Triangle_Clip:
     jr ra
     nop

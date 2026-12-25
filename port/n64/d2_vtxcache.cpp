@@ -489,7 +489,7 @@ void Tile1x1(MODEL *model)
 			d2_st_ss(&prims->x3, D->xy);
 			Z = vc_avsz4(A->z, B->z, C->z, D->z);
 
-			prims->tpage = (*plotContext.ptexture_pages)[polys->texture_set];
+			prims->tpage = D2_FAT | (*plotContext.ptexture_pages)[polys->texture_set];
 			prims->clut = (*plotContext.ptexture_cluts)[polys->texture_set][polys->texture_id];
 
 			*(ushort *)&prims->u0 = *(ushort *)&polys->uv0;
@@ -662,7 +662,7 @@ static void draw_mesh(MVERTEX (*VSP)[5][5], int n, _pct *pc,
 			*(ushort *)&prim->u3 = (*VSP)[index][3].uv.val;
 
 			prim->clut = pc->clut;
-			prim->tpage = pc->tpage;
+			prim->tpage = D2_FAT | pc->tpage;
             pc->primptr = (char *)prim;
             const int bytes = (d2_zmode || (pc->flags & D2_PLOT_GROUND))
                 ? ground_packet(prim, pc, z[mp[0]], z[mp[1]], z[mp[2]], z[mp[3]])
@@ -853,7 +853,7 @@ void PlotBuildingModel(MODEL *model, int rot, _pct *pc)
 			d2_st_ss(&prims->x3, D->xy);
 			Z = vc_avsz4(A->z, B->z, C->z, D->z);
 
-			prims->tpage = pc->tpage;
+			prims->tpage = D2_FAT | pc->tpage;
 			prims->clut = pc->clut;
 
 			ushort uv0, uv1, uv2, uv3;
@@ -963,7 +963,7 @@ void PlotBuildingModelSubdivNxN(MODEL *model, int rot, _pct *pc, int n)
 				d2_st_ss(&prims->x3, D->xy);
 				Z = vc_avsz4(A->z, B->z, C->z, D->z);
 
-				prims->tpage = pc->tpage;
+				prims->tpage = D2_FAT | pc->tpage;
 				prims->clut = pc->clut;
 
 				*(ushort *)&prims->u0 = uv0;
@@ -1096,7 +1096,7 @@ void PlotModelSubdivNxN(MODEL *model, int rot, _pct *pc, int n)
 				d2_st_ss(&prims->x2, C->xy);
 				d2_st_ss(&prims->x3, D->xy);
 				Z = vc_avsz4(A->z, B->z, C->z, D->z);
-				prims->tpage = pc->tpage;
+				prims->tpage = D2_FAT | pc->tpage;
 				prims->clut = pc->clut;
 				*(ushort *)&prims->u0 = uv0;
 				*(ushort *)&prims->u1 = uv1;

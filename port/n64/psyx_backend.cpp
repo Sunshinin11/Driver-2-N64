@@ -470,16 +470,29 @@ static void d2_spu_shape(D2SpuVoice *v, int ch)
     }
 }
 
+// limites de cada canal do mixer (usado na partida e ao abrir o menu)
+static void d2_mixer_open()
+{
+    mixer_init(D2_SPU_VOICES + 1);
+    for (int i = 0; i < D2_SPU_VOICES; i++) mixer_ch_set_limits(i, 16, D2_SPU_MAX_FREQ, 0);
+}
+// O mixer guarda um bloco de 48 bytes por canal, recriado a cada som novo. Depois de uma partida eles ficavam espalhados pelo heap e as
+// duas telas de 640x480 do menu nao cabiam mais (caia para 640x240 e 20 quadros/s). Chamado antes de abrir essas telas.
+extern "C" void d2_mixer_compact(void)
+{
+    if (!s_spuInited) return;
+    mixer_close(); audio_close();              // (o mixer so reabre com a fila de audio vazia)
+    audio_init(32000, 4); d2_mixer_open();
+}
 int PsyX_SPUAL_InitSound()
 {
     if (s_spuInited) return 1;
 #ifdef D2_DIAG_NO_AUDIO
     return 1;   // diagnostico: sem mixer/AI (nenhum trabalho de audio na CPU ou no RSP); a logica de som do jogo continua chamando
 #endif
-    audio_init(32000, 4); mixer_init(D2_SPU_VOICES + 1); wav64_init_compression(2);
+    audio_init(32000, 4); d2_mixer_open(); wav64_init_compression(2);
     for (int i = 0; i < D2_SPU_VOICES; i++)
     {
-        mixer_ch_set_limits(i, 16, D2_SPU_MAX_FREQ, 0);
         D2SpuVoice *v = &s_spuVoice[i]; memset(v, 0, sizeof *v);
         v->pitch = 4096;     }
     s_spuInited = true; return 1;
