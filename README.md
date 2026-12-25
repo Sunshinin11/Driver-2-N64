@@ -35,8 +35,8 @@ Primeira versão completa: do logo de abertura às quatro cidades, com dois modo
 
 ### Dois modos gráficos
 Em **Opções > Jogabilidade > Gráficos**, na mesma ROM:
-- **PS1**: fiel ao original, com a textura e a ordem de desenho do PlayStation.
-- **N64**: correção de perspectiva em todo o cenário e nos carros, z-buffer e **neblina por hardware**. A cor da neblina sai do céu de cada cidade e horário, e ela sobe um pouco no horizonte para os prédios sumirem no céu. A névoa é calculada no RSP e misturada no RDP em um ciclo, sem ler a tela, e o jogo deixa de desenhar o que ela esconde.
+- **PS1** (opção): fiel ao original, com a textura e a ordem de desenho do PlayStation.
+- **N64** (padrão ao ligar): correção de perspectiva em todo o cenário e nos carros, z-buffer, **anti-aliasing** e **neblina por hardware**. O anti-aliasing é o do próprio console, na forma reduzida: o RDP grava a cobertura das bordas da pista, dos prédios e dos carros, sem reler a tela, e a saída de vídeo as suaviza. A cor da neblina sai do céu de cada cidade e horário, e ela sobe um pouco no horizonte para os prédios sumirem no céu. A névoa é calculada no RSP e misturada no RDP em um ciclo, sem ler a tela, e o jogo deixa de desenhar o que ela esconde.
 
 ### Português e inglês com qualquer disco
 Em **Opções > Idioma**, com troca na hora. Menus, painel, pausa, nomes de missões e as mensagens de todas as 131 missões e jogos ficam em `assets/lang`; o texto do disco não é usado. As mensagens foram reescritas para este projeto tendo como referência a tradução PT-BR do jogo feita por Rafael Silva (Mistura de Bits). O build desenha nas fontes do jogo as letras que faltam ao português (ã, õ, ô). Se um disco tiver as mensagens em outra ordem, aquela missão usa o texto do próprio disco.
@@ -85,7 +85,7 @@ Sem contador de quadros e sem telemetria: os relatórios de medição saem na co
 - **Expansion Pak Obrigatório**: A memória padrão de 4 MB do console é insuficiente; o jogo exige a expansão de 8 MB RDRAM.
 - **Taxa de Quadros em Cenas Complexas**: Dependendo da densidade poligonal de prédios e do número de viaturas em perseguição, quedas de framerate podem ocorrer. Otimizações de pipeline continuam em desenvolvimento ativo.
 - **Tamanho da ROM**: as quatro cidades, as falas e os 33 vídeos ocupam quase todos os 64 MB do cartucho. `CITIES` e `FMV_IDS` no Makefile montam uma ROM menor.
-- **Idioma e modo gráfico**: voltam ao padrão (Português, PS1) ao ligar o console, a menos que as opções sejam salvas e carregadas em **Salvar config. / Carregar config.**
+- **Idioma e modo gráfico**: voltam ao padrão (Português, N64) ao ligar o console, a menos que as opções sejam salvas e carregadas em **Salvar config. / Carregar config.**
 
 ### Atualizações Recentes (dezembro de 2026)
 - **Correção: demo de espera do menu travava em "Please wait..." para sempre (achado no boot da ROM normal, abertura -> menu -> 36 s parado)**: depois de 1800 VSyncs sem tocar no controle o menu inicia o replay `REPLAYS\ATTRACT.4xx`; esses arquivos são replays em little-endian (como as cutscenes) e `LoadAttractReplay` comparava o `magic` sem trocar os bytes, então devolvia 0 e `State_GameStart` repetia `SetPleaseWait` (limpa a VRAM a cada passada, ~14x/s) sem nunca sair. Agora `LoadAttractReplay` converte o bloco com a mesma rotina das cutscenes (`d2_swap_cutscene_blob`) e, se ainda falhar, volta ao menu em vez de travar. Medido no ares-64 com a ROM normal (`D2_LOG=1`): abertura inteira -> menu -> demo de espera jogando (Chicago, 18-20 fps) -> volta ao menu -> Start entra no jogo. Bug do port (dado de PS1 sem troca de endianness), não regressão de nativização.
@@ -376,8 +376,8 @@ First complete release: from the boot logo to all four cities, with two graphics
 
 ### Two graphics modes
 Under **Options > Gameplay > Graphics**, in the same ROM:
-- **PS1**: faithful to the original, with PlayStation texture mapping and draw order.
-- **N64**: perspective correction on all scenery and cars, z-buffer and **hardware fog**. The fog colour comes from the sky of each city and time of day, and it rises slightly above the horizon so buildings fade into the sky. Fog is computed on the RSP and blended by the RDP in one cycle, without reading the framebuffer, and the game stops drawing what it hides.
+- **PS1** (optional): faithful to the original, with PlayStation texture mapping and draw order.
+- **N64** (default at power-on): perspective correction on all scenery and cars, z-buffer, **anti-aliasing** and **hardware fog**. The anti-aliasing is the console's own, in its reduced form: the RDP stores edge coverage for road, buildings and cars without reading the framebuffer back, and the video output smooths those edges. The fog colour comes from the sky of each city and time of day, and it rises slightly above the horizon so buildings fade into the sky. Fog is computed on the RSP and blended by the RDP in one cycle, without reading the framebuffer, and the game stops drawing what it hides.
 
 ### Portuguese and English with any disc
 Under **Options > Language**, switched on the fly. Menus, HUD, pause screen, mission names and the messages of all 131 missions and games live in `assets/lang`; the text on the disc is not used. The messages were rewritten for this project using the Brazilian Portuguese fan translation by Rafael Silva (Mistura de Bits) as reference. The build draws the letters Portuguese needs (ã, õ, ô) into the game fonts. If a disc has its messages in a different order, that mission falls back to the disc text.
@@ -426,7 +426,7 @@ No frame counter and no telemetry: measurement reports are removed at compile ti
 - **Expansion Pak Required**: The console's base 4 MB memory is insufficient; the port requires the 8 MB RDRAM expansion.
 - **Framerate in Dense Scenes**: In scenes with complex building clusters and multiple police cars in pursuit, framerate drops may occur. Profiling and microcode optimization remain ongoing.
 - **ROM size**: the four cities, speech and all 33 videos fill nearly all of the 64 MB cartridge. `CITIES` and `FMV_IDS` in the Makefile build a smaller ROM.
-- **Language and graphics mode**: both return to the defaults (Portuguese, PS1) at power-on unless the options are saved and loaded with **Save Config / Load Config**.
+- **Language and graphics mode**: both return to the defaults (Portuguese, N64) at power-on unless the options are saved and loaded with **Save Config / Load Config**.
 
 ### Recent Updates (December 2026)
 - **Fix: the menu idle demo hung forever on "Please wait..." (found booting the normal ROM: intro -> menu -> 36 s idle)**: after 1800 VSyncs without input the menu starts the `REPLAYS\ATTRACT.4xx` replay; those files are little-endian replays (like the cutscenes) and `LoadAttractReplay` compared `magic` without byte swapping, so it returned 0 and `State_GameStart` kept re-running `SetPleaseWait` (clears VRAM each pass, ~14x/s) and never left. `LoadAttractReplay` now converts the block with the cutscene routine (`d2_swap_cutscene_blob`) and, if it still fails, returns to the menu instead of hanging. Measured on ares-64 with the normal ROM (`D2_LOG=1`): full intro -> menu -> idle demo playing (Chicago, 18-20 fps) -> back to the menu -> Start enters the game. A port bug (PS1 data without endianness conversion), not a nativization regression.

@@ -572,6 +572,7 @@ D2G_BindEnd:
 #ifdef D2_ZBUFFER
     # --- perspectiva (v0) e Z (s1: 0 = sem Z, 0x20 = so grava, 0x30 = testa e grava). A nevoa (FORCE_BLEND, 0x4000: cor * alfa do
     # vertice + cor da nevoa * resto, sem ler a tela) liga e desliga junto com o Z; os modos transparentes nunca ligam o Z e ficam como estao
+    # O anti-aliasing (cobertura parcial nas bordas, sem ler a tela) vai junto: so pista, predios e carros
     lw t0, %lo(RDPQ_OTHER_MODES)
     lw t1, %lo(RDPQ_OTHER_MODES) + 4
     lui t3, 0x0008
@@ -585,8 +586,10 @@ D2G_BindEnd:
     or t0, t0, v0
     xor t1, t1, t4
     andi t4, t4, 0x20
-    sll t4, t4, 9
-    xor t1, t1, t4
+    beqz t4, 8f
+    nop
+    xori t1, t1, 0x4308          # FORCE_BLEND, AA_ENABLE e cobertura ZAP <-> WRAP
+8:
     jal D2G_Syncs
     sw t0, %lo(RDPQ_OTHER_MODES)
     sw t1, %lo(RDPQ_OTHER_MODES) + 4

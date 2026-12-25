@@ -136,7 +136,7 @@ DEFINE_RSP_UCODE(rsp_d2gpu);
 DEFINE_RSP_UCODE(rsp_d2gpu_z);
 static uint32_t s_ovlPs1, s_ovlN64;
 #ifndef D2_ZMODE_INIT
-#define D2_ZMODE_INIT 0
+#define D2_ZMODE_INIT 1        // o jogo liga no modo N64; PS1 e opcao no menu
 #endif
 extern "C" { int d2_zmode = D2_ZMODE_INIT; }            // modo grafico escolhido no menu: 0 = PS1, 1 = N64 (perspectiva e z-buffer)
 static int s_zmodeCur;
@@ -185,6 +185,8 @@ static surface_t s_zbuf;
 extern "C" { int d2_fog_far = D2_FOG_ZSKY; }   // o motor nao desenha o que a nevoa ja escondeu (draw.c, so no modo N64)
 static uint32_t s_fogRGB = 0x808890;
 static int s_hzA, s_hzB, s_hzC;     // altura sobre o horizonte de um ponto da tela, em 1/4096 de ponto: A * x + B * y + C
+#define D2_NOAA_COV SOM_COVERAGE_DEST_ZAP
+static bool s_skyMode;      // o RDP esta no modo do ceu (d2w_sky)
 static bool s_zOn;          // este quadro tem Z anexado
 static bool s_zCur;         // o modo atual do RDP testa Z (so primitivos com coeficientes de Z)
 #define D2_IWONE (s_zmodeCur ? 16777216u : 65536u)   // 1/W em s16.16 com W = d / 256: 8 bits a mais de precisao para o Z
@@ -650,7 +652,7 @@ static void set_mode(bool textured, int fmt, BlendMode blend)
 #if D2_LOG
     { extern unsigned d2_cntSetMode; d2_cntSetMode++; }
 #endif
-    s_modeKey = key;
+    s_modeKey = key; s_skyMode = false;
     s_curBlend = blend;
 
     if (textured)
@@ -767,7 +769,15 @@ static void set_mode(bool textured, int fmt, BlendMode blend)
     rspq_wait();
     mr.som = rdpq_get_other_modes_raw() & 0x00FFFFFFFFFFFFFFull; mr.comb = rdpq_get_combiner_raw() & 0x00FFFFFFFFFFFFFFull; mr.ok = true;
     // nevoa: so escolhe as entradas do misturador (IN_RGB * SHADE_ALPHA + FOG_RGB * resto); quem liga e o RSP, junto com o Z (D2G_Bind)
-    if (fogMux) { mr.som |= 0x0AF00000ull; rdpq_set_other_modes_raw(mr.som); }
+    if (fogMux)
+    {
+        mr.som |= 0x0AF00000ull;
+        // anti-aliasing reduzido, sem ler a tela: a borda grava so a cobertura e a saida de video mistura com os vizinhos (d2_vi_mode). WRAP em vez
+        // de CLAMP porque, com a nevoa ligada, o CLAMP somaria a cobertura 'cheia' que o RDP supoe quando nao le a tela e apagaria a borda.
+        // Aqui fica desligado; o RSP inverte os bits junto com o Z (D2G_Bind)
+        mr.som = (mr.som & ~(SOM_COVERAGE_DEST_MASK | SOM_AA_ENABLE)) | D2_NOAA_COV;
+        rdpq_set_other_modes_raw(mr.som);
+    }
     s_somCur = mr.som;
 #endif
 }
@@ -1324,6 +1334,15 @@ extern "C" void d2_audio_pump(void);
 static bool s_hires, s_hiresFailed;
 static inline bool ensure_slots(void);
 extern "C" void d2_mixer_compact(void);
+// filtro de borda da saida de video: so na tela de jogo do modo N64 (so mexe nos pixels que o RDP gravou com cobertura parcial)
+static void d2_vi_mode(void)
+{
+#ifndef D2_NO_AA
+    const bool aa = d2_zmode != 0;
+    vi_set_aa_mode(aa ? VI_AA_MODE_RESAMPLE_FETCH_ALWAYS : VI_AA_MODE_RESAMPLE);
+    vi_set_divot(aa);
+#endif
+}
 extern "C" void d2_display_set(int hires)
 {
 #ifndef D2_NO_HIRES_FE   // 640x240 = 2 telas de 300 KB (512x480 nao cabe: precisa de 2 blocos contiguos de 480 KB)
@@ -1356,7 +1375,7 @@ extern "C" void d2_display_set(int hires)
         { struct mallinfo mi = mallinfo(); extern void *sbrk(int); debugf("[disp] h=%d livre_arena=%d arena=%d usado=%d topo=%p blocos=%d\n", feH, (int)mi.fordblks, (int)mi.arena, (int)mi.uordblks, sbrk(0), (int)mi.ordblks); }
 #endif
     }
-    if (!ok) display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
+    if (!ok) { display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE); d2_vi_mode(); }
 #ifndef N64_OVERSCAN_X
 #define N64_OVERSCAN_X 0
 #endif
@@ -1436,6 +1455,7 @@ char PsyX_BeginScene(void)
     if (s_zmodeCur != (d2_zmode != 0))
     {   // troca de modo grafico: so entre quadros; o RSP e os caches de estado da CPU recomecam do zero
         s_zmodeCur = d2_zmode != 0; s_d2gpuOvl = s_zmodeCur ? s_ovlN64 : s_ovlPs1;
+        if (!s_hires) d2_vi_mode();
         s_rspOfx = -32768; s_rspOfy = -32768; s_rspAlpha = -1; s_palDead = true;
         for (ModeRaw &m : s_modeRaw) m.ok = false;       // o modo opaco muda com a nevoa
         if (!s_zmodeCur && s_zbuf.buffer) { rspq_wait(); surface_free(&s_zbuf); }
@@ -3151,13 +3171,21 @@ static inline int fog_sky_depth(uint32_t xy)
     return D2_FOG_END - (e * D2_FOG_SPAN) / D2_FOG_SKY;
 }
 // Pedaco do ceu (bit 13 da pagina): mesmo comando do chao, com profundidade falsa por vertice so para a nevoa e Z fixo em D2_FOG_ZSKY
+enum { SKY_KEY = 0x9008 };
 static __attribute__((noinline)) bool d2w_sky(POLY_FT4 *p)
 {
     p->tpage &= ~D2_SKYBIT;
     if (!s_zOn) return false;
     const uint32_t *w = (const uint32_t *)&p->r0;
     const int d0 = fog_sky_depth(w[1]), d1 = fog_sky_depth(w[3]), d2 = fog_sky_depth(w[5]), d3 = fog_sky_depth(w[7]);
-    if (!d2w_state_ok(p->tpage)) return false;
+    if (s_batchKey == SKY_KEY) s_batchKey = 8;
+    if (!d2w_state_ok(p->tpage)) { s_batchKey = -1; s_modeKey = -1; return false; }
+    if (!s_skyMode)
+    {   // o ceu e um fundo so: sem anti-aliasing, para as emendas dos pedacos nao virarem bordas. Uma troca na entrada e outra na saida
+        track_ovl_switch(0); rdpq_set_other_modes_raw(s_somCur ^ (SOM_AA_ENABLE | SOM_COVERAGE_DEST_ZAP | SOM_COVERAGE_DEST_WRAP));   // invertido: o RSP desliga ao ligar o Z
+        s_skyMode = true;
+    }
+    s_batchKey = SKY_KEY; s_modeKey = -1;     // o proximo poligono que nao for do ceu refaz o modo
     const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - D2_DISPY;
     int x0 = (int32_t)w[1] >> 16, x1 = x0, y0 = (int16_t)w[1], y1 = y0;
     for (int i = 3; i < 8; i += 2) { D2_MM(x0, x1, (int32_t)w[i] >> 16); D2_MM(y0, y1, (int16_t)w[i]); }

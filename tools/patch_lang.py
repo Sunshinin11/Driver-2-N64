@@ -154,4 +154,7 @@ F = 'Game/C/loadsave.c'
 P(F, '\theader->reserved[0] = d2_zmode;\t/*d2menu-save0*/\n', '\theader->reserved[0] = d2_zmode;\t/*d2menu-save0*/\n\theader->reserved[1] = d2_lang + 1;\t/*d2langG*/\n', 'd2langG')
 P(F, '\td2_zmode = header->reserved[0] == 1;\t/*d2menu-save1*/\n', '\td2_zmode = header->reserved[0] == 1;\t/*d2menu-save1*/\n\tif ((header->reserved[1] == 1 || header->reserved[1] == 2) && header->reserved[1] != d2_lang + 1)\t/*d2langH*/\n\t\tD2SetLanguage(header->reserved[1] - 1);\n', 'd2langH')
 P(F, 'extern "C" { extern int d2_zmode; }\t/*d2menu-save2*/\n', 'extern "C" { extern int d2_zmode; }\t/*d2menu-save2*/\n#include "../dr2locale.h"\t/*d2langI*/\n', 'd2langI')
+# ---- modo grafico salvo: 2 = PS1, qualquer outro valor (inclusive arquivos antigos) = N64, que e o padrao do jogo
+P(F, '\theader->reserved[0] = d2_zmode;\t/*d2menu-save0*/\n', '\theader->reserved[0] = d2_zmode ? 1 : 2;\t/*d2menu-save0*/\t/*d2langJ*/\n', 'd2langJ')
+P(F, '\td2_zmode = header->reserved[0] == 1;\t/*d2menu-save1*/\n', '\td2_zmode = header->reserved[0] != 2;\t/*d2menu-save1*/\t/*d2langK*/\n', 'd2langK')
 print('patch_lang ok')
