@@ -28,6 +28,14 @@ def main():
                 addr, length, loop, sr = struct.unpack('<4I', data[s + 4 + i * 16: s + 20 + i * 16])
                 pcm, repeat, loop_blk, blocks = decode_sample(data, hdr_end + addr, e)
                 rate = min(sr, a.rate) if sr > 0 else a.rate
+                # a libdragon exige pelo menos 128 amostras por som carregado inteiro na RAM; a musica 4 tem 4 instrumentos de 10
+                # amostras em laco e o jogo parava com "samplebuffer too small" ao iniciar. Repete o laco (som identico) ou completa com silencio.
+                need = int(300 * sr / rate) + 1 if sr > 0 else 300
+                if len(pcm) < need:
+                    pcm = list(pcm); ls = max(loop_blk, 0) * 28
+                    body = pcm[ls:] if repeat and len(pcm) > ls else [0]
+                    while len(pcm) < need:
+                        pcm += body
                 name = f'M{song:02d}_S{i:03d}'
                 wav = os.path.join(tmp, name + '.wav')
                 with wave.open(wav, 'wb') as w:

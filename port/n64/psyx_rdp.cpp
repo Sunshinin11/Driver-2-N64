@@ -2860,6 +2860,38 @@ static __attribute__((noinline)) bool d2w_ground(const D2GroundQuad *g)
 }
 #endif
 static __attribute__((noinline)) bool d2w_gt3(const POLY_GT3 *p) { return d2w_state_ok(p->tpage) && d2w_poly((const uint32_t *)&p->r0, false); }
+// GT4 opaco de 4 bits (paredes e chao perto de luz dinamica: fogo, explosao, farol): dois triangulos do RSP em vez de dois tri_core da CPU
+static __attribute__((noinline)) bool d2w_gt4(const POLY_GT4 *p)
+{
+    const uint32_t *w = (const uint32_t *)&p->r0;                       // (cor, xy, uv) x 4
+    if (p->tpage & 0x180) return false;
+    int x0 = 32767, x1 = -32768, y0 = 32767, y1 = -32768, u0 = 255, u1 = 0, v0 = 255, v1 = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        const uint32_t a = w[1 + 3 * i], t = w[2 + 3 * i]; const int x = (int32_t)a >> 16, y = (int16_t)a, u = t >> 24, v = (t >> 16) & 255;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    const int uw = u1 > u0 ? u1 - u0 : 1, vh = v1 > v0 ? v1 - v0 : 1;
+    if (uw > 64 || vh > 64 || !d2w_state_ok(p->tpage)) return false;
+    const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
+    const int sx0 = (x0 + ofx) << 2, sx1 = (x1 + ofx) << 2, sy0 = (y0 + ofy) << 2, sy1 = (y1 + ofy) << 2;
+    if (sx1 < s_ctxCx0 || sx0 >= s_ctxCx1 || sy1 < s_ctxCy0 || sy0 >= s_ctxCy1) return true;
+    if (sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095) return false;
+    d2w_ready();
+    track_ovl_switch(s_d2gpuOvl);
+    if (s_rspOfx != ofx || s_rspOfy != ofy)
+    { s_rspOfx = ofx; s_rspOfy = ofy; rspq_write(s_d2gpuOvl, D2G_CMD_SET_OFFSET, 0, ((uint32_t)(int16_t)ofx << 16) | ((uint32_t)(int16_t)ofy & 0xFFFF)); }
+    const uint32_t key = d2_pal_key(w[2] & 0xFFFF), tp = p->tpage, mn = (uint32_t)((u0 << 8) | v0);
+    const uint32_t c0 = D2_SHW(w[0]), c1 = D2_SHW(w[3]), c2 = D2_SHW(w[6]), c3 = D2_SHW(w[9]);
+    const uint32_t t0 = w[2] & 0xFFFF0000u, t1 = w[5] & 0xFFFF0000u, t2 = w[8] & 0xFFFF0000u, t3 = w[11] & 0xFFFF0000u;
+    rspq_write(s_d2gpuOvl, D2G_CMD_POLY_GT3W, c0, w[1], t0 | key, ((uint32_t)uw << 24) | c1, w[4], t1 | tp, ((uint32_t)vh << 24) | c2, w[7], t2 | mn);
+    rspq_write(s_d2gpuOvl, D2G_CMD_POLY_GT3W, c1, w[4], t1 | key, ((uint32_t)uw << 24) | c3, w[10], t3 | tp, ((uint32_t)vh << 24) | c2, w[7], t2 | mn);
+    s_triCount += 2; s_texTriCount += 2;
+    d2w_done(false);
+    d2_drawn();
+    return true;
+}
 #ifndef D2_ZBUFFER
 // FT4 semitransparente de 4 bits (marcas de pneu, sombras, luzes, fumaca) direto do pacote: mesmas cores de d2_direct_poly_c(0x2E)
 static __attribute__((noinline)) bool d2w_ft4s(const POLY_FT4 *p)
@@ -2938,7 +2970,7 @@ extern "C" int d2_native_dispatch(P_TAG *tag)
     if (tag->code == 0xA1 || tag->code == 0xA2 || tag->code == 0xA3 || tag->code == 0xA5) return d2_native_dr_own(tag);   // D2-B8: DR_AREA/DR_MODE/DR_MOVE/DR_LOAD com campos proprios
     if (tag->code >= 0xA8 && tag->code <= 0xAF) { s_nDirect++; return d2_direct_poly_c(tag, tag->code - 0x88); }   // D2-B7: F3/FT3 proprios (codigo PS1 + 0x88)
     if (tag->code >= 0xF0 || tag->code == 0xE8 || tag->code == 0xEA)   // D2-B5: F4/G3/GT3/G4/GT4 proprios (codigo PS1 + 0xC0)
-    { s_nDirect++; return d2_direct_poly_c(tag, tag->code - 0xC0); }
+    { s_nDirect++; if (tag->code == 0xFC && d2w_gt4((const POLY_GT4 *)tag)) return 12; return d2_direct_poly_c(tag, tag->code - 0xC0); }
     const int type = tag->code & 0xF0;
     if (__builtin_expect(type == 0x20 || type == 0x30, 1)) { s_nDirect++; return d2_direct_poly(tag); }
     if (type == 0xE0) return d2_native_drawenv(tag);
