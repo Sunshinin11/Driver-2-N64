@@ -172,10 +172,10 @@ enum {   // rsp_d2gpu.S
 static surface_t s_zbuf;
 // ---- nevoa do modo N64: comeca em FIM - D2_FOG_SPAN e fecha em FIM (unidades de profundidade do jogo). A cor sai do horizonte do ceu
 #ifndef D2_FOG_END
-#define D2_FOG_END 9500
+#define D2_FOG_END 10800
 #endif
 #ifndef D2_FOG_SHIFT
-#define D2_FOG_SHIFT 5
+#define D2_FOG_SHIFT 4
 #endif
 #define D2_FOG_SPAN ((512 << D2_FOG_SHIFT) / 3)
 #define D2_FOG_ZSKY (D2_FOG_END - 600)     // o ceu grava esta profundidade: predio alem dela some atras do ceu em vez de virar uma placa chapada acima da nevoa
@@ -1452,9 +1452,11 @@ char PsyX_BeginScene(void)
 #endif
     if (s_endStamp[d2_rdp_frames & 1] > s_doneCounter) s_doneCounter = s_endStamp[d2_rdp_frames & 1];   // o quadro de 2 EndScene atras ja foi exibido => RDP terminou
 #ifdef D2_ZBUFFER
-    if (s_zmodeCur != (d2_zmode != 0))
+    // so a tela de jogo usa o modo N64: os menus em alta resolucao nao tem Z e o caminho do PS1 desenha os fundos mais rapido (som sem atraso)
+    const int zm = d2_zmode != 0 && !s_hires;
+    if (s_zmodeCur != zm)
     {   // troca de modo grafico: so entre quadros; o RSP e os caches de estado da CPU recomecam do zero
-        s_zmodeCur = d2_zmode != 0; s_d2gpuOvl = s_zmodeCur ? s_ovlN64 : s_ovlPs1;
+        s_zmodeCur = zm; s_d2gpuOvl = s_zmodeCur ? s_ovlN64 : s_ovlPs1;
         if (!s_hires) d2_vi_mode();
         s_rspOfx = -32768; s_rspOfy = -32768; s_rspAlpha = -1; s_palDead = true;
         for (ModeRaw &m : s_modeRaw) m.ok = false;       // o modo opaco muda com a nevoa

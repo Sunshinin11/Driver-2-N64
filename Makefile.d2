@@ -29,7 +29,7 @@ PLAT_OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(PLAT_C)) $(patsubst %.cpp,$(OBJ_DIR
 OBJS := $(GAME_OBJS) $(PSYX_OBJS) $(PLAT_OBJS)
 
 D2_INC = -I$(SRC)/Game -I$(SRC)/PsyCross/include -I$(SRC)/PsyCross/include/psx -Iport/compat -Iport/n64
-N64_LDFLAGS += $(D2_LDEXTRA) --wrap=memset
+N64_LDFLAGS += $(D2_LDEXTRA) --wrap=memset --wrap=rspq_wait --wrap=rspq_syncpoint_wait
 # funcoes quentes juntas no inicio do .text (o cache de instrucoes do VR4300 tem 16 KB: espalhadas, elas se expulsam). Gerado por tools/hot.py.
 HOT_LD ?= hot.ld
 ifneq ($(wildcard $(HOT_LD)),)
