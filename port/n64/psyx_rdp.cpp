@@ -1537,7 +1537,7 @@ void PsyX_EndScene(void)
         for (int ln = 0; ln < nLines; ln++)
         {
             const unsigned v = vals[ln];
-            const int x0 = 24, y0 = 24 + ln * 20;
+            const int x0 = 20, y0 = nLines == 1 ? SCREEN_H - 34 : 24 + ln * 20;   // um numero so: canto de baixo, sem cobrir o painel
             rdpq_set_fill_color(RGBA32(0, 0, 0, 255));
             rdpq_fill_rectangle(x0 - 2, y0 - 2, x0 + 40, y0 + 16);
             d2_drawn();
