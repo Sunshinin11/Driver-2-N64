@@ -1348,6 +1348,12 @@ extern "C" void d2_display_set(int hires)
     (void)hires;
 #endif
 }
+// antes de um video: tela de 320x240 e sem Z; o proximo quadro do jogo reabre o que precisar
+extern "C" void d2_video_ram_release(void)
+{
+    d2_display_set(0);
+    if (s_zbuf.buffer) { rspq_wait(); surface_free(&s_zbuf); }
+}
 
 #if D2_LOG
 // [fase]: por quadro (EndScene a EndScene), ticks exclusivos de cada fase; a cada 300 quadros mediana/p95/media

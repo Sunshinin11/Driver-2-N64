@@ -23,7 +23,7 @@ PSYX_CPP := $(addprefix $(SRC)/PsyCross/src/gte/,half_float.cpp)
 PSYX_OBJS := $(patsubst %.C,$(OBJ_DIR)/%.o,$(PSYX_C)) $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(PSYX_CPP))
 # espacos entre funcoes quentes (tools/hot_layout.py): evitam conflito no cache de instrucoes
 HOT_PAD := $(wildcard port/n64/d2_hotpad.cpp)
-PLAT_C    := port/n64/main_n64.c port/n64/psyx_n64.c port/n64/sys_n64.c
+PLAT_C    := port/n64/main_n64.c port/n64/logo_n64.c port/n64/psyx_n64.c port/n64/sys_n64.c
 PLAT_CXX  := port/n64/d2_entry.cpp port/n64/psyx_backend.cpp port/n64/libetc_n64.cpp port/n64/fs_n64.cpp port/n64/psyx_rdp.cpp port/n64/n64_gpu_api.cpp port/n64/d2_gpu_state.cpp port/n64/stubs_n64.cpp port/n64/fmv_n64.cpp port/n64/xf_native.cpp port/n64/d2_vtxcache.cpp $(HOT_PAD)
 PLAT_OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(PLAT_C)) $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(PLAT_CXX))
 OBJS := $(GAME_OBJS) $(PSYX_OBJS) $(PLAT_OBJS)
@@ -162,6 +162,7 @@ $(BUILD_DIR)/d2_n64.dfs: stage-data $(if $(findstring D2_STATE_HASH,$(D2_EXTRA))
 	@python3 tools/convert_sfx_wav64.py --blk $(FS_DIR)/DRIVER2/SOUND/VOICES2.BLK --out $(FS_STAGE)/SFX64
 	@echo "    [MUS64] $(FS_STAGE)/MUS64"
 	@python3 tools/convert_music_wav64.py --bin $(FS_DIR)/DRIVER2/SOUND/MUSIC.BIN --out $(FS_STAGE)/MUS64
+	@mkdir -p $(FS_STAGE)/intro && for f in assets/intro/*.png; do $(N64_MKSPRITE) -f I8 -o $(FS_STAGE)/intro "$$f" || exit 1; done
 	@python3 tools/reset_media_stage.py "$(FS_STAGE)"
 ifneq ($(strip $(MEDIA_ARGS)),)
 	@python3 tools/extract_cd.py --cd1 "$(CD1)" --out "$(FS_DIR)" --media-only $(MEDIA_ARGS)
@@ -171,7 +172,7 @@ endif
 	@if echo '$(D2_EXTRA)' | grep -q D2_STATE_HASH; then python3 tools/state_ranges.py $(BUILD_DIR)/d2_n64.map $(FS_STAGE)/statehash.bin; else rm -f $(FS_STAGE)/statehash.bin; fi
 	@echo "    [DFS] $@"
 	$(N64_MKDFS) $@ $(FS_STAGE)
-	@if [ "$$(wc -c < "$@")" -gt 65011712 ]; then rm -f "$@"; echo "DragonFS exceeds 62 MiB. Reduce FMV_IDS or CITIES."; exit 1; fi
+	@if [ "$$(wc -c < "$@")" -gt 65798144 ]; then rm -f "$@"; echo "DragonFS exceeds 62.75 MiB (the ROM must fit in 64 MiB). Reduce FMV_IDS or CITIES."; exit 1; fi
 
 ifeq ($(D2_T3D_WORLD),1)
 $(T3D_DIR)/build/libt3d.a:

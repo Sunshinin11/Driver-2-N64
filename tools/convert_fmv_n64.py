@@ -1,4 +1,4 @@
-"""Convert selected STR videos to MPEG-1 and synchronized WAV64 streams."""
+"""Convert selected STR videos to H.264 (decoded by the RSP, libdragon h264.h) and synchronized WAV64 streams."""
 import os
 from pathlib import Path
 import re
@@ -7,9 +7,6 @@ import tempfile
 
 MOVIE = re.compile(r"DRIVER2/FMV/\d+/RENDER(\d+)\.STR$", re.IGNORECASE)
 SECTOR_SIZE = 2352
-
-
-MPEG1_TAIL = bytes([0, 0, 1, 0xB7]) + bytes(16)
 
 
 def convert_fmv(disc, sector_size, files, output, selection):
@@ -29,7 +26,7 @@ def convert_fmv(disc, sector_size, files, output, selection):
             if selection is not None and number not in selection:
                 continue
             stem = f"R{number:02}"
-            video = output / f"{stem}.m1v"
+            video = output / f"{stem}.h264"
             if video.exists():
                 found.add(number)
                 continue
@@ -45,22 +42,17 @@ def convert_fmv(disc, sector_size, files, output, selection):
 
             ffmpeg = ["ffmpeg", "-y", "-nostdin", "-loglevel", "error",
                       "-f", "psxstr", "-i", str(raw)]
-            encoded = Path(tmp) / f"{stem}.m1v"
-            # Duas passadas com decisao por taxa-distorcao (mbd rd, trellis, comparacao por SATD, busca de movimento maior),
-            # quadro-chave so a cada 10 s e reducao Lanczos. Mesmo tamanho total da conversao anterior (64k numa passada,
-            # que estourava para ~80k): 33 videos +1,2 dB de PSNR e +0,02 de SSIM em media, todos melhores.
-            video_args = [
-                "-map", "0:v:0", "-vf", "setpts=PTS/2,scale=192:144:flags=lanczos,setsar=1,fps=24",
-                "-c:v", "mpeg1video", "-pix_fmt", "yuv420p", "-bf", "0",
-                "-b:v", os.environ.get("D2_FMV_VBR", "71k"),
-                "-mbd", "rd", "-trellis", "2", "-cmp", "2", "-subcmp", "2", "-dia_size", "2", "-last_pred", "3",
-                "-mpv_flags", "+mv0", "-g", os.environ.get("D2_FMV_GOP", "240"), "-sc_threshold", "1000000000",
-                "-threads", "1"]   # uma thread: o mesmo disco gera sempre o mesmo arquivo
-            passlog = str(Path(tmp) / "passlog")
-            subprocess.run(ffmpeg + video_args + ["-pass", "1", "-passlogfile", passlog, "-f", "mpeg1video", os.devnull],
-                           check=True, cwd=tmp)
-            subprocess.run(ffmpeg + video_args + ["-pass", "2", "-passlogfile", passlog, "-f", "mpeg1video", str(encoded)],
-                           check=True, cwd=tmp)
+            encoded = Path(tmp) / f"{stem}.h264"
+            # Formato original: 320x176 em tela larga, 30 quadros/s (o ffmpeg le o STR na metade da velocidade: PTS/2), sem reducao.
+            # Qualidade constante (CRF) para todos os videos, em vez de taxa fixa: as cenas dificeis recebem mais bits. Limites do
+            # decodificador da libdragon: baseline, sem CABAC, sem quadros B e sem filtro de blocos.
+            fps = os.environ.get("D2_FMV_FPS", "30")
+            subprocess.run(ffmpeg + [
+                "-map", "0:v:0", "-vf", f"setpts=PTS/2,setsar=1,fps={fps}",
+                "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-preset", "veryslow", "-tune", "film",
+                "-crf", os.environ.get("D2_FMV_CRF", "26"),
+                "-x264-params", "no-deblock=1:cabac=0:bframes=0:ref=1:weightp=0:keyint=300:vbv-maxrate=450:vbv-bufsize=900",
+                "-threads", "1", "-f", "h264", str(encoded)], check=True, cwd=tmp)   # uma thread: o mesmo disco gera sempre o mesmo arquivo
 
             probe = subprocess.run([
                 "ffprobe", "-v", "error", "-f", "psxstr", "-select_streams", "a:0",
@@ -72,10 +64,6 @@ def convert_fmv(disc, sector_size, files, output, selection):
                                          os.environ.get("D2_FMV_AR", "16000"), str(audio)], check=True)
                 subprocess.run([audioconv, "--wav-compress", os.environ.get("D2_FMV_ACOMP", "ulc,quality=45"), "-o", str(output), str(audio)],
                                check=True)
-            # O decodificador do MPEG-1 da libdragon (pl_mpeg) le os bits com showbits(), que devolve 0 quando restam
-            # menos de 8 bytes no arquivo: a ultima fatia do ultimo quadro era decodificada como lixo (macrobloco -1) e
-            # escrevia 16 bytes ANTES do buffer de quadros, corrompendo o cabecalho do bloco do heap; o free() no fim da
-            # abertura travava. Fim de sequencia (00 00 01 B7) + preenchimento garante >= 8 bytes depois da ultima fatia.
-            video.write_bytes(encoded.read_bytes() + MPEG1_TAIL)
+            video.write_bytes(encoded.read_bytes())
             found.add(number)
     return found

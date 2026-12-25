@@ -68,7 +68,8 @@ ROM/
 rom/
 dump/
 dumps/
-assets/
+/assets/*
+!/assets/intro/
 extracted/
 *.part1
 *.part2

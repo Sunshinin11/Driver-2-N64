@@ -345,9 +345,20 @@ extern "C" int d2_vadpcm_process_lump(int dbank, int start_idx, int num_samples,
     parms.streaming_mode = WAV64_STREAMING_NONE;
 
     int loaded_count = 0;
+    // sons repetidos entre lumps ficam num arquivo so (tools/convert_sfx_wav64.py)
+    static uint16_t s_alias[72 * 35]; static bool s_aliasOk;
+    if (!s_aliasOk)
+    {
+        FILE *f = fopen("rom:/SFX64/ALIAS.BIN", "rb");
+        s_aliasOk = f && fread(s_alias, 2, 72 * 35, f) == 72 * 35;
+        if (f) fclose(f);
+        assertf(s_aliasOk, "SFX64/ALIAS.BIN ausente na ROM");
+    }
     for (int i = 0; i < num_samples && i < 35; i++) {
         char fn[64];
-        snprintf(fn, sizeof(fn), "rom:/SFX64/L%02d_S%02d.wav64", s_current_lump, i);
+        const unsigned al = s_alias[s_current_lump * 35 + i];
+        if (al == 0xFFFFu) continue;
+        snprintf(fn, sizeof(fn), "rom:/SFX64/L%02u_S%02u.wav64", al >> 8, al & 0xFFu);
 
         if (!s_native_sfx[s_current_lump][i].wav) {
             wav64_t *w = wav64_load(fn, &parms);

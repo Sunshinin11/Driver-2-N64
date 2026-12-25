@@ -64,17 +64,24 @@ int main(void)
 {
     register_exception_handler(d2_exc_handler);
     { extern void d2_dc_anchor_keep(void); d2_dc_anchor_keep(); }
-#if D2_LOG || defined(D2_BENCH_IDLE) // (a bancada parada so imprime as marcas de posicao, sem a telemetria do D2_LOG)
+#if D2_LOG || defined(D2_BENCH_IDLE) || defined(D2_MEAS) // (a bancada parada so imprime as marcas de posicao, sem a telemetria do D2_LOG)
     // log/telemetria (ISViewer no emulador, USB no flashcart). Fica fora da ROM de jogar (D2_LOG=0): num EverDrive sem PC
     // cada linha de log pode travar o jogo por ate ~0,1 s (relato do Half-Life 64).
     debug_init_isviewer();
     debug_init_usblog();
 #endif
+#if !(D2_LOG || defined(D2_BENCH_IDLE) || defined(D2_MEAS))
+#define D2_BOOT_LOGO 1
+#endif
+#ifndef D2_BOOT_LOGO   // (com o logo, a tela do jogo so abre depois dele)
     display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
+#endif
     /* sem console_init(): ele recria o display em 640x240 (614 KB transitorios - estoura a RAM) e a imagem do jogo ficava cortada na metade
        esquerda. O printf/debugf de depuracao vai pelo ISViewer/USB. Use -DD2_FB640 para o console em 640x240. */
     /* margem de seguranca (overscan) - DEPOIS do console_init(); valores em pontos do VI (base 640x480). */
+#ifndef D2_BOOT_LOGO
     vi_set_borders((vi_borders_t){ N64_OVERSCAN_X, N64_OVERSCAN_X, N64_OVERSCAN_Y, N64_OVERSCAN_Y });
+#endif
     timer_init();
     joypad_init();
     d2_sys_init();
@@ -82,6 +89,12 @@ int main(void)
     d2_log_push("DRIVER 2 N64 - E2\n");
     const int dfs = dfs_init(DFS_DEFAULT_LOCATION);
     char b[64]; snprintf(b, sizeof b, "dfs_init = %d  RAM %d KB\n", dfs, (int)(get_memory_size() / 1024)); d2_log_push(b);
+#ifdef D2_BOOT_LOGO
+    // logo da libdragon (assets/intro), em 640x480 e antes de qualquer alocacao do jogo; START pula
+    { extern void d2_play_intro_logo(void); if (dfs == DFS_ESUCCESS) d2_play_intro_logo(); }
+    display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
+    vi_set_borders((vi_borders_t){ N64_OVERSCAN_X, N64_OVERSCAN_X, N64_OVERSCAN_Y, N64_OVERSCAN_Y });
+#endif
     d2_sys_present(0);
 
     const int rc = d2_run_game();

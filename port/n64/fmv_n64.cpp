@@ -1,6 +1,7 @@
 #include <libdragon.h>
 #include <fmv.h>
-#include <mpeg1.h>
+#include <h264.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "C/fmvplay.h"
@@ -31,19 +32,21 @@ static void CheckSkip(void *ctx, int frame_idx, float time_sec, fmv_control_t *c
     }
 }
 
+extern "C" void d2_video_ram_release(void);
 int FMV_main(RENDER_ARGS *args)
 {
+    d2_video_ram_release();   // o decodificador precisa da RAM das telas de 640x480 (titulo e menu) e do Z
     static bool registered;
     bool skip = false;
     bool audio_started = false;
     for (unsigned i = 0; i < args->nRenders && i < 4 && !skip; ++i) {
         char path[32];
-        snprintf(path, sizeof(path), "/FMV64/R%02u.m1v", (unsigned)args->Args[i].render);
+        snprintf(path, sizeof(path), "/FMV64/R%02u.h264", (unsigned)args->Args[i].render);
         if (!dfs_rom_addr(path))
             continue;
 
         if (!registered) {
-            video_register_codec(&mpeg1_codec);
+            video_register_codec(&h264_codec);
             registered = true;
         }
         if (!audio_started) {
@@ -62,6 +65,7 @@ int FMV_main(RENDER_ARGS *args)
         options.osd_callback = CheckSkip;
         options.osd_ctx = &skip;
 #if D2_LOG
+        { struct mallinfo mi = mallinfo(); debugf("[fmv] heap usado=%d livre_na_arena=%d\n", (int)mi.uordblks, (int)mi.fordblks); }
         s_fmvDrawn = 0; s_fmvLast = 0;
         const unsigned t0 = (unsigned)get_ticks();
 #endif

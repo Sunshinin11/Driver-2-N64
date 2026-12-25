@@ -16,6 +16,22 @@ import lz4.block
 BLOCK_SECTORS = 8
 SECTOR = 2048
 
+def strip_adpcm(name, data):
+    """Bancos de som do PS1: o jogo no N64 so le a tabela de amostras e a sequencia das musicas (o audio vem de SFX64/ e MUS64/).
+    Zera o corpo ADPCM, sem mudar posicoes nem tamanhos: os setores vazios somem na deduplicacao."""
+    d = bytearray(data)
+    if name == 'SOUND/VOICES2.BLK':
+        lim = struct.unpack('<73I', data[:292]); banks = [(lim[i], lim[i + 1]) for i in range(72)]
+    elif name == 'SOUND/MUSIC.BIN':
+        t = struct.unpack('<%dI' % (struct.unpack('<I', data[:4])[0] // 4), data[:struct.unpack('<I', data[:4])[0]])
+        banks = [(t[2 * i + 1], t[2 * i + 2]) for i in range((len(t) - 1) // 2)]
+    else: return data
+    for s, e in banks:
+        if s and e > s:
+            h = s + 4 + struct.unpack('<I', data[s:s + 4])[0] * 16
+            d[h:e] = bytes(max(0, e - h))
+    return bytes(d)
+
 def main():
     src, out = sys.argv[1], sys.argv[2]
     remove = '--remove' in sys.argv
@@ -34,7 +50,7 @@ def main():
         sys.exit('nenhum .LEV encontrado em ' + src)
     pool = []; seen = {}; maps = []; sizes = []
     for name, p in files:
-        data = open(p, 'rb').read()
+        data = strip_adpcm(name, open(p, 'rb').read())
         sizes.append(len(data))
         n = (len(data) + SECTOR - 1) // SECTOR
         data += b'\0' * (n * SECTOR - len(data))

@@ -92,6 +92,10 @@ def main():
                 pcm, repeat, loop_blk, blocks = decode_sample(data, hdr_end + addr, e)
                 if repeat and loop_blk > 0:
                     sys.exit(f'L{lump:02d}_S{i:02d}: loop a partir do bloco {loop_blk} nao suportado')
+                if lump == 0 and pcm and not repeat:
+                    # sons do menu: ~29 ms de silencio no comeco da gravacao (~57 ms no menu, que toca na metade da taxa) atrasavam a resposta
+                    lim = max(map(abs, pcm)) * 0.02
+                    pcm = pcm[max(0, next(j for j, v in enumerate(pcm) if abs(v) > lim) - 2):]
                 rate = min(sr, a.rate) if sr > 0 else a.rate
                 name = f'L{lump:02d}_S{i:02d}'
                 wav = os.path.join(tmp, name + '.wav')
@@ -112,6 +116,17 @@ def main():
                 tot_out += os.path.getsize(outp)
                 nconv += 1
                 print(f'{name}: sr={sr} -> {rate} loop={int(repeat)} adpcm={blocks * 16} wav64={os.path.getsize(outp)}')
+    # sons iguais em varios lumps: guarda um arquivo so e a tabela ALIAS.BIN (72 x 35 x u16: lump << 8 | indice; 0xFFFF = nao existe)
+    alias = [0xFFFF] * (72 * 35); first = {}; saved = 0
+    for l in range(72):
+        for i in range(35):
+            p = os.path.join(a.out, f'L{l:02d}_S{i:02d}.wav64')
+            if not os.path.exists(p): continue
+            b = open(p, 'rb').read(); k = first.setdefault(b, (l, i))
+            alias[l * 35 + i] = k[0] << 8 | k[1]
+            if k != (l, i): os.remove(p); saved += len(b)
+    open(os.path.join(a.out, 'ALIAS.BIN'), 'wb').write(struct.pack('>2520H', *alias))
+    print(f'SFX64: {saved} B em sons repetidos')
     print(f'TOTAL: {nconv} amostras, ADPCM PS1 {tot_in} B -> WAV64 {tot_out} B')
 
 
