@@ -13,6 +13,7 @@
         RSPQ_DefineCommand D2G_Cmd_PolyFT4W,     36  # 7
         RSPQ_DefineCommand D2G_Cmd_PolyGT3W,     36  # 8
         RSPQ_DefineCommand D2G_Cmd_GroundW,      60  # 9
+        RSPQ_DefineCommand D2G_Cmd_SplitW,       48  # 10
     RSPQ_EndOverlayHeader
 
     RSPQ_BeginSavedState
@@ -53,8 +54,14 @@ D2G_VTX_GROUND:
     .word 0, 0x003F, 0, 0, 0x00010000, 0x00010000, 0, 0
     .word 0, 0x003F, 0, 0, 0x00010000, 0x00010000, 0, 0
 
+    # divisao de quads grandes (D2G_Cmd_SplitW): fracao da celula atual; FT < 0 = nenhuma divisao em andamento
+D2G_SPL_FT:         .half -1
+D2G_SPL_FS:         .half 0
+
     .bss
     .align 4
+D2G_SPL_XY:         .ds.b 32
+D2G_SPL_B:          .ds.b 16
 D2G_OUTPUT_BUFFER:  .ds.b 0xB0 * 2
 
     .text
@@ -206,6 +213,9 @@ D2G_SendTri2:
     addi s3, t7, %lo(D2G_OUTPUT_BUFFER)
     xor t7, 0xB0
     sb t7, %lo(D2G_OUTPUT_OFFSET)
+    lh t1, %lo(D2G_SPL_FT)
+    bgez t1, D2G_SplitNext
+    nop
     j RSPQ_Loop
     nop
     .endfunc
@@ -256,35 +266,16 @@ D2G_Cmd_PolyF4:
 
     .func D2G_GT3Body
 D2G_GT3Body:
+    sll s1, t6, 8
+    ori s1, s1, 0xFF
+    sll s2, v1, 8
+    ori s2, s2, 0xFF
     sll t0, a0, 8
     ori t0, t0, 0xFF
-    sll t6, t6, 8
-    ori t6, t6, 0xFF
-    sll v1, v1, 8
-    ori v1, v1, 0xFF
-    lh t1, %lo(D2G_OFX)
-    lh t2, %lo(D2G_OFY)
-    lh s5, %lo(D2G_TEX_OU)
-    lh s6, %lo(D2G_TEX_OV)
+    jal D2G_FillQuad             # (o 4o vertice nao e usado)
     li s4, %lo(D2G_VTX_BUFFER)
-    sw t0, 0x08(s4)
-    sw t6, 0x28(s4)
-    sw v1, 0x48(s4)
-    jal D2G_PutXY
-    move a0, a1
-    jal D2G_PutST
-    srl a0, t5, 16
-    addiu s4, s4, 0x20
-    jal D2G_PutXY
-    move a0, a2
-    jal D2G_PutST
-    andi a0, t5, 0xFFFF
-    addiu s4, s4, 0x20
-    jal D2G_PutXY
-    move a0, a3
-    jal D2G_PutST
-    srl a0, t4, 16
-    addiu s4, s4, -0x40
+    sw s1, 0x28(s4)
+    sw s2, 0x48(s4)
     j D2G_SendTri
     li s7, 0x0E00
     .endfunc
@@ -579,13 +570,14 @@ D2G_Cmd_PolyFT4W:
     lhu t1, CMD_ADDR(16, 36)
     lhu t4, CMD_ADDR(24, 36)
     lhu t2, CMD_ADDR(32, 36)
-    sll t0, t0, 8
-    lbu s3, %lo(D2G_ALPHA)       # 0xFF para quads opacos
-    or t0, t0, s3
     sll t5, t5, 16
     or t5, t5, t1
     sll t4, t4, 16
     or t4, t4, t2
+D2G_FT4Tail:
+    sll t0, t0, 8
+    lbu s3, %lo(D2G_ALPHA)       # 0xFF para quads opacos
+    or t0, t0, s3
     jal D2G_FillQuad
     li s4, %lo(D2G_VTX_BUFFER)
     j D2G_SendQuad
@@ -674,6 +666,100 @@ D2G_Cmd_GroundW:
     addiu t3, t3, 2
     j D2G_SendQuad
     li s7, 0x0E00
+    .endfunc
+
+    #############################################################
+    # D2G_Cmd_SplitW (10, 48 bytes): quad FT4 com UV retangular maior que a janela de 64 texels, dividido em grade pelo RSP.
+    # w0 cor; w1 pagina | CLUT; w2 passo_s | passo_t (floor(32767 / celulas)); w3..w10 vertices (x, y, u, v) * 8 em 16 bits; w11 livre
+    # Celula: interpolacao bilinear dos 4 cantos (vizinhas usam as mesmas fracoes: sem frestas), Bind, FillQuad e SendQuad.
+    #############################################################
+    .func D2G_Cmd_SplitW
+D2G_Cmd_SplitW:
+    li t1, 0
+D2G_SplitRow:
+    li t0, 0
+D2G_SplitCell:
+    sh t0, %lo(D2G_SPL_FS)
+    sh t1, %lo(D2G_SPL_FT)
+    lhu t2, CMD_ADDR(8, 48)
+    lhu t3, CMD_ADDR(10, 48)
+    addiu s1, rspq_dmem_buf_ptr, %lo(RSPQ_DMEM_BUFFER) + 12 - 48
+    li s2, %lo(D2G_SPL_XY)
+    add t2, t2, t0
+    add t3, t3, t1
+    ldv $v10.e0, 0x00,s1
+    ldv $v10.e4, 0x00,s1
+    ldv $v11.e0, 0x08,s1
+    ldv $v11.e4, 0x08,s1
+    ldv $v12.e0, 0x10,s1
+    ldv $v12.e4, 0x10,s1
+    ldv $v13.e0, 0x18,s1
+    ldv $v13.e4, 0x18,s1
+    mtc2 t0, $v14.e0
+    mtc2 t2, $v14.e4
+    mtc2 t1, $v14.e1
+    mtc2 t3, $v14.e2
+    li t4, 4096
+    mtc2 t4, $v14.e3
+    vsubc $v11, $v11, $v10
+    vsubc $v13, $v13, $v12
+    vmulf $v11, $v11, $v14.h0    # esquerda = fs, direita = fs + passo
+    vmulf $v13, $v13, $v14.h0
+    vaddc $v10, $v10, $v11       # borda de cima
+    vaddc $v12, $v12, $v13       # borda de baixo
+    vsubc $v12, $v12, $v10
+    vmulf $v15, $v12, $v14.e1
+    vmulf $v16, $v12, $v14.e2
+    vaddc $v15, $v15, $v10
+    vaddc $v16, $v16, $v10
+    vmulf $v15, $v15, $v14.e3    # (v + 4) >> 3
+    vmulf $v16, $v16, $v14.e3
+    sqv $v15, 0x00,s2
+    sqv $v16, 0x10,s2
+    ldv $v17.e0, 0x18,s2         # canto oposto: UV retangular, basta para os limites
+    vlt $v18, $v15, $v17
+    vge $v19, $v15, $v17
+    vsubc $v19, $v19, $v18
+    sbv $v18.b5, 0x20,s2
+    sbv $v18.b7, 0x21,s2
+    sbv $v19.b5, 0x22,s2
+    sbv $v19.b7, 0x23,s2
+    sbv $v15.b5, 0x24,s2
+    sbv $v15.b7, 0x25,s2
+    sbv $v15.b13, 0x26,s2
+    sbv $v15.b15, 0x27,s2
+    sbv $v16.b5, 0x28,s2
+    sbv $v16.b7, 0x29,s2
+    sbv $v16.b13, 0x2A,s2
+    sbv $v16.b15, 0x2B,s2
+    lhu a1, CMD_ADDR(4, 48)
+    lhu a2, CMD_ADDR(6, 48)
+    lw a3, 0x20(s2)
+    jal D2G_Bind
+    li v0, 0
+    lw t0, CMD_ADDR(0, 48)
+    lw a1, %lo(D2G_SPL_XY) + 0x00
+    lw a2, %lo(D2G_SPL_XY) + 0x08
+    lw a3, %lo(D2G_SPL_XY) + 0x10
+    lw t6, %lo(D2G_SPL_XY) + 0x18
+    lw t5, %lo(D2G_SPL_XY) + 0x24
+    j D2G_FT4Tail
+    lw t4, %lo(D2G_SPL_XY) + 0x28
+
+D2G_SplitNext:
+    lh t0, %lo(D2G_SPL_FS)
+    lhu t2, CMD_ADDR(8, 48)
+    lhu t3, CMD_ADDR(10, 48)
+    add t0, t0, t2
+    slti t4, t0, 32760
+    bnez t4, D2G_SplitCell
+    add t2, t1, t3
+    slti t4, t2, 32760
+    bnez t4, D2G_SplitRow
+    move t1, t2
+    li t1, -1
+    j RSPQ_Loop
+    sh t1, %lo(D2G_SPL_FT)
     .endfunc
 
 RDPQ_Triangle_Cull:

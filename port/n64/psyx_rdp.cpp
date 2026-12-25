@@ -152,6 +152,7 @@ enum {   // rsp_d2gpu.S
     D2G_CMD_POLY_FT4W  = 7,
     D2G_CMD_POLY_GT3W  = 8,
     D2G_CMD_GROUNDW    = 9,
+    D2G_CMD_SPLITW     = 10,
 };
 
 #ifdef D2_ZBUFFER
@@ -584,6 +585,8 @@ static int s_lastTexFmt = -1;
 static int s_lastTexRgbaMode = -1;
 static int s_lastPalIA = -1;
 
+// ADD/ADD_QUARTER com textura de 4 bits de um matiz so: CI4 + TLUT IA16 (cor na SHADE), pela janela do RSP, sem converter para RGBA32
+static bool s_addCI;
 static void set_mode(bool textured, int fmt, BlendMode blend)
 {
     int rgba_mode = 0;
@@ -591,12 +594,12 @@ static void set_mode(bool textured, int fmt, BlendMode blend)
     else if (blend == BM_ADD_QUATER_SOURCE) rgba_mode = 2;
     else if (blend == BM_SUBTRACT) rgba_mode = 3;
     // SUBTRACT com textura de 4 bits: o combinador so usa o alfa do texel (= max(r,g,b)), entao CI4 + TLUT IA16 reproduz o RGBA32 e vai pela janela/RSP
-    const bool ciSub = textured && fmt == TF_4_BIT && blend == BM_SUBTRACT;
+    const bool ciSub = textured && fmt == TF_4_BIT && (blend == BM_SUBTRACT || (s_addCI && (blend == BM_ADD || blend == BM_ADD_QUATER_SOURCE)));
     const int modeBlend = rgba_mode;
     if (ciSub) rgba_mode = 0;
     const int newPalIA = ciSub ? 1 : 0;
 
-    int key = textured ? (1 + fmt) * 8 + (int)blend : (int)blend;
+    int key = (textured ? (1 + fmt) * 8 + (int)blend : (int)blend) | (s_addCI ? 0x800 : 0);
 #ifdef D2_ZBUFFER
     if (s_zCur) key |= 0x1000;
 #endif
@@ -757,7 +760,28 @@ static inline unsigned short d2_pal_ia(unsigned short v)
     if (v == 0) return 0;
     const unsigned r = v & 31, g = (v >> 5) & 31, b = (v >> 10) & 31;
     unsigned m = r > g ? r : g; if (b > m) m = b;
-    return (unsigned short)((m << 3) | (m >> 2));
+    return (unsigned short)(0xFF00 | (m << 3) | (m >> 2));   // intensidade 255: o SUBTRACT ignora a cor do texel; o ADD (s_addCI) usa cor * 1,0
+}
+// Matiz comum da paleta (0xRRGGBB, maior canal = 255) ou 0 se as cores nao tem o mesmo matiz. As luzes noturnas do jogo usam
+// paletas de cinza; o desvio aceito (3 em 31) e o do arredondamento de 5 bits das cores do PS1.
+static unsigned int s_palHue[D2_CLUT_MAX];
+static unsigned int d2_pal_hue(const unsigned short *q)
+{
+    int m = 0, H[3] = { 0, 0, 0 };
+    for (int k = 0; k < 16; k++)
+    {
+        const int c[3] = { q[k] & 31, (q[k] >> 5) & 31, (q[k] >> 10) & 31 };
+        const int a = c[0] > c[1] ? (c[0] > c[2] ? c[0] : c[2]) : (c[1] > c[2] ? c[1] : c[2]);
+        if (a > m) { m = a; H[0] = c[0]; H[1] = c[1]; H[2] = c[2]; }
+    }
+    if (!m) return 0xFFFFFFu;
+    for (int k = 0; k < 16; k++)
+    {
+        const int c[3] = { q[k] & 31, (q[k] >> 5) & 31, (q[k] >> 10) & 31 };
+        const int a = c[0] > c[1] ? (c[0] > c[2] ? c[0] : c[2]) : (c[1] > c[2] ? c[1] : c[2]);
+        for (int i = 0; i < 3; i++) { const int e = c[i] * m - H[i] * a; if (e > 3 * m || e < -3 * m) return 0; }
+    }
+    return ((unsigned)(H[0] * 255 / m) << 16) | ((unsigned)(H[1] * 255 / m) << 8) | (unsigned)(H[2] * 255 / m);
 }
 static __attribute__((noinline)) void pal_tab_refresh(void)
 {
@@ -781,6 +805,7 @@ static __attribute__((noinline)) void pal_tab_refresh(void)
         }
         unsigned short *ia = s_palTab[i + D2_CLUT_MAX];
         for (int k = 0; k < 16; k++) { dst[k] = t[k]; ia[k] = d2_pal_ia(src[k]); }
+        s_palHue[i] = d2_pal_hue(src);
         data_cache_hit_writeback(dst, 32); data_cache_hit_writeback(ia, 32);
     }
     s_palTabN = n; s_palTabVw = s_vramWrites;
@@ -1687,7 +1712,7 @@ static inline void begin_batch(bool tex, BlendMode bm, bool z = false)
 #else
 static inline void begin_batch(bool tex, BlendMode bm)
 {
-    const int bkey = (tex ? (1 + (int)s_texFormat) * 8 + (int)bm : (int)bm);
+    const int bkey = (tex ? (1 + (int)s_texFormat) * 8 + (int)bm : (int)bm) | (s_addCI ? 0x800 : 0);
     if (__builtin_expect(bkey == s_batchKey, 1)) return;
     s_batchKey = bkey;
 #endif
@@ -2198,7 +2223,17 @@ static bool rsp_ft4(const short *xs, const short *ys, const unsigned char *us, c
     if (sx1 < s_ctxCx0 || sx0 >= s_ctxCx1 || sy1 < s_ctxCy0 || sy0 >= s_ctxCy1) return true;     // fora do recorte: nada a desenhar
     if (sx0 < -4096 || sx1 > 4095 || sy0 < -4096 || sy1 > 4095 || sx1 - sx0 > 16000 || sy1 - sy0 > 16000) { s_ft4RejClip++; return false; }
     const int uw = (umax > umin) ? (umax - umin) : 1, vh = (vmax > vmin) ? (vmax - vmin) : 1;
-    if (uw > 64 || vh > 64) { if (rsp_ft4_split(xs, ys, us, vs, tpage, clut, col, ofx, ofy, alpha)) return true; s_ft4RejDim++; return false; }
+    int ns = 0, nt = 0;
+    if (uw > 64 || vh > 64)
+    {
+        // UV retangular (direta ou girada 90 graus): o RSP divide o quad em grade (D2G_Cmd_SplitW); o resto continua na CPU
+        int es, et;
+        if (us[0] == us[2] && us[1] == us[3] && vs[0] == vs[1] && vs[2] == vs[3]) { es = d2_ab(us[1] - us[0]); et = d2_ab(vs[2] - vs[0]); }
+        else if (us[0] == us[1] && us[2] == us[3] && vs[0] == vs[2] && vs[1] == vs[3]) { es = d2_ab(vs[1] - vs[0]); et = d2_ab(us[2] - us[0]); }
+        else { if (rsp_ft4_split(xs, ys, us, vs, tpage, clut, col, ofx, ofy, alpha)) return true; s_ft4RejDim++; return false; }
+        ns = es > 186 ? (es > 248 ? 5 : 4) : es > 124 ? 3 : es > 62 ? 2 : 1;
+        nt = et > 186 ? (et > 248 ? 5 : 4) : et > 124 ? 3 : et > 62 ? 2 : 1;
+    }
     d2w_ready();
     track_ovl_switch(s_d2gpuOvl);
     if (s_rspOfx != ofx || s_rspOfy != ofy)
@@ -2209,6 +2244,15 @@ static bool rsp_ft4(const short *xs, const short *ys, const unsigned char *us, c
     if (alpha != s_rspAlpha) { s_rspAlpha = alpha; rspq_write(s_d2gpuOvl, D2G_CMD_SET_ALPHA, 0, (uint32_t)alpha); }
 #define D2_XYW(i) (((uint32_t)(uint16_t)xs[i] << 16) | (uint16_t)ys[i])
 #define D2_UVW(i, lo) (((uint32_t)us[i] << 24) | ((uint32_t)vs[i] << 16) | (uint32_t)(lo))
+    if (ns)
+    {
+        static const unsigned short step[6] = { 0, 32767, 16383, 10922, 8191, 6553 };
+#define D2_XY8(i) (((uint32_t)(uint16_t)(xs[i] << 3) << 16) | (uint16_t)(ys[i] << 3))
+#define D2_UV8(i) (((uint32_t)us[i] << 19) | ((uint32_t)vs[i] << 3))
+        rspq_write(s_d2gpuOvl, D2G_CMD_SPLITW, col, ((uint32_t)(tpage & 31) << 16) | d2_pal_key(clut), ((uint32_t)step[ns] << 16) | step[nt],
+                   D2_XY8(0), D2_UV8(0), D2_XY8(1), D2_UV8(1), D2_XY8(2), D2_UV8(2), D2_XY8(3), D2_UV8(3), 0);
+    }
+    else
     rspq_write(s_d2gpuOvl, D2G_CMD_POLY_FT4W, col, D2_XYW(0), D2_UVW(0, d2_pal_key(clut)), D2_XYW(1), D2_UVW(1, tpage & 0xFFFF),
                D2_XYW(2), D2_UVW(2, (umin << 8) | vmin), D2_XYW(3), D2_UVW(3, (uw << 8) | vh));
     d2w_done(false);
@@ -3001,10 +3045,20 @@ int d2_direct_poly_c(P_TAG *tag, int code)
         s_texFormat = (TexFormat)((tpage >> 7) & 3);
         const BlendMode bm = (BlendMode)(((activeDrawEnv.tpage >> 5) & 3) + 1);
         const bool texOk = (s_texFormat != TF_32_BIT_RGBA);
+        unsigned hue = 0xFFFFFFu;
+#ifndef D2_ZBUFFER
+        if ((bm == BM_ADD || bm == BM_ADD_QUATER_SOURCE) && s_texFormat == TF_4_BIT)
+        {
+            if (s_palTabVw != s_vramWrites || s_palTabN != d2_clut_n) pal_tab_refresh();
+            const unsigned h = (unsigned)(clut & 0xFFFF) - 1u;
+            hue = h < (unsigned)d2_clut_n ? s_palHue[h] : 0;
+            s_addCI = hue != 0;
+        }
+#endif
         begin_batch(texOk, bm);
         s_dCnt++;
         const int ofx = activeDrawEnv.ofs[0] - activeDispEnv.disp.x, ofy = activeDrawEnv.ofs[1] - activeDispEnv.disp.y;
-        if (bm == BM_SUBTRACT && texOk)
+        if ((bm == BM_SUBTRACT || bm == BM_AVERAGE || s_addCI) && texOk)
         {
             const short xs[4] = { p->x0, p->x1, p->x2, p->x3 };
             const short ys[4] = { p->y0, p->y1, p->y2, p->y3 };
@@ -3015,7 +3069,12 @@ int d2_direct_poly_c(P_TAG *tag, int code)
             const uint8_t cb[4] = { p->b0, p->b0, p->b0, p->b0 };
             uint32_t rg0;
             calc_primitive_colors(&rg0, 1, cr, cg, cb, bm, true);
-            if (rsp_ft4(xs, ys, us, vs, tpage, clut, rg0 >> 8, ofx, ofy, (int)(rg0 & 255))) return 9;
+            uint32_t rgb = rg0 >> 8;
+            if (hue != 0xFFFFFFu)
+                rgb = ((((rgb >> 16) & 255) * (hue >> 16) / 255) << 16) | ((((rgb >> 8) & 255) * ((hue >> 8) & 255) / 255) << 8) | ((rgb & 255) * (hue & 255) / 255);
+            const bool ok = rsp_ft4(xs, ys, us, vs, tpage, clut, rgb, ofx, ofy, (int)(rg0 & 255));
+            s_addCI = false;     // o proximo primitivo refaz o modo se for outro (chave do lote)
+            if (ok) return 9;
         }
     }
 
@@ -3087,6 +3146,13 @@ int d2_direct_poly_c(P_TAG *tag, int code)
         if (rsp_gt3(xs, ys, us, vs, tpage, clut, col, ofx, ofy)) return len;
     }
 #endif
+    if (tex && !quad && !gour && bm == BM_AVERAGE && texOk)
+    {   // FT3 semitransparente (50%): o alfa vem do PRIM, a cor e a mesma nos 3 vertices
+        uint32_t c;
+        calc_primitive_colors(&c, 1, shadeOn ? cr : NULL, shadeOn ? cg : NULL, shadeOn ? cb : NULL, bm, true);
+        const uint32_t col[3] = { c >> 8, c >> 8, c >> 8 };
+        if (rsp_gt3(xs, ys, us, vs, tpage, clut, col, ofx, ofy)) return len;
+    }
     if (tex && !quad && gour && bm == BM_NONE && texOk)
     {
         uint32_t col[3];
