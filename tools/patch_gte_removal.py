@@ -208,6 +208,29 @@ def register(P, R):
     R('Game/C/motion_c.c',
       r'D2XCam pcam; d2x_cam\(&pcam\);',
       'D2XCam pcam; d2x_cam_rt(&pcam, &workmatrix, (const int *)&pos1); /*d2x-cm*/')
+    # D2-B9 lote 12: ApplyMatrix/ApplyMatrixSV como conta pura; RenderModel(NULL) herda a camera explicita; sem SetRotMatrix/SetTransVector nos sites com camera local
+    P('PsyCross/src/psx/LIBGTE.C',
+      "#if 1\n\t// correct Psy-Q implementation\n\td2x_SetRotMatrix(m);\n\td2x_ldv0(v0);\n\td2x_rtv0();\n\td2x_stlvnl(v1);\n#else",
+      "#if 1\n\t{ /*d2x-am*/ const long long ax = v0->vx, ay = v0->vy, az = v0->vz;\n\tv1->vx = (int)((m->m[0][0] * ax + m->m[0][1] * ay + m->m[0][2] * az) >> 12);\n\tv1->vy = (int)((m->m[1][0] * ax + m->m[1][1] * ay + m->m[1][2] * az) >> 12);\n\tv1->vz = (int)((m->m[2][0] * ax + m->m[2][1] * ay + m->m[2][2] * az) >> 12); }\n#else")
+    P('PsyCross/src/psx/LIBGTE.C',
+      "#if 1\n\t// correct Psy-Q implementation\n\td2x_SetRotMatrix(m);\n\td2x_ldv0(v0);\n\td2x_rtv0();\n\td2x_stsv(v1);\n#else",
+      "#if 1\n\td2x_rt_sv(m, v0, v1); /*d2x-am*/\n#else")
+    P('Game/C/debris.c', "\tSetRotMatrix(&cp->hd.drawCarMat);\n\tSetVec(&smid, 0, 0, -500);\n\tApplyRotMatrix(&smid, &toss);",
+      "\tSetVec(&smid, 0, 0, -500);\n\tApplyMatrix(&cp->hd.drawCarMat, &smid, &toss); /*d2x-am*/")
+    P('Game/C/debris.c', "\t\tApplyRotMatrix(&s1[i], &toss);", "\t\tApplyMatrix(&cp->hd.drawCarMat, &s1[i], &toss); /*d2x-am*/")
+    P('Game/C/event.c', "\tSetRotMatrix(&inv_camera_matrix);\n\t_MatrixRotate(&spoke[0]);\n\t_MatrixRotate(&spoke[1]);",
+      "\t_MatrixRotateM(&inv_camera_matrix, &spoke[0]); /*d2x-am*/\n\t_MatrixRotateM(&inv_camera_matrix, &spoke[1]);")
+    P('Game/C/debris.c', "\tSetRotMatrix(&inv_camera_matrix);\n\n\td2x_SetTransVector(&dummy);\n\tD2XCam hcam;",
+      "\t/*d2x-ns*/ D2XCam hcam;")
+    P('Game/C/shadow.c', "\td2x_SetTransVector(&dummy);\n\td2x_SetRotMatrix(&inv_camera_matrix);\n\tD2XCam shcam;", "\t/*d2x-ns*/ D2XCam shcam;")
+    P('Game/C/shadow.c', "D2XCam sqc; d2x_cam(&sqc);", "D2XCam sqc; d2x_cam_get(&sqc);")
+    R('Game/C/tile.c', r'd2x_cam\(&tcam\); /\*d2x-t0\*/', 'd2x_cam_get(&tcam); /*d2x-t0*/')
+    R('Game/C/tile.c', r'd2x_cam\(&mcam\);', 'd2x_cam_get(&mcam);')
+    P('Game/C/draw.c', "\t\td2x_SetTransVector(pos);\n\n\t\tMulMatrix0(&inv_camera_matrix, matrix, &comb);\n\t\tSetRotMatrix(&comb);\n",
+      "\t\t/*d2x-ns*/ MulMatrix0(&inv_camera_matrix, matrix, &comb);\n")
+    P('Game/C/draw.c', "\telse d2x_cam(&rcam);\n\td2_drawcam = &rcam;", "\telse d2x_cam_get(&rcam); /*d2x-c6*/\n\td2_drawcam = &rcam;")
+    P('Game/C/cars.c', "\td2x_SetRotMatrix(matrix);\n\td2x_rtv_pos(matrix, pos, &cog, &modelLocation);\n\td2x_SetTransVector(&modelLocation);\n",
+      "\t/*d2x-ns*/ d2x_rtv_pos(matrix, pos, &cog, &modelLocation);\n")
     # D2-B9 lote 11: bomberman, cones do trailblazer, objetos quebrados e roda-gigante com camera explicita (d2_drawcam), sem SetRotMatrix/SetTransVector
     R('Game/C/bomberman.c',
       r'\t\t\t(?:gte|d2x)_SetRotMatrix\(&object_matrix\);\r?\n\t\t\t(?:gte|d2x)_SetTransVector\(&pos\);\r?\n',
