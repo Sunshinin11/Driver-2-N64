@@ -2,6 +2,8 @@
 
 ![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.0-c8102e) ![Plataforma](https://img.shields.io/badge/plataforma-Nintendo%2064-2b2b2b) ![SDK](https://img.shields.io/badge/SDK-libdragon-e03c31)
 
+[![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/4549-driver-2-back-on-the-streets/)
+
 [Português](#português) | [English](#english)
 
 ![Modo PS1 e modo N64 em Chicago](docs/media/comparacao_chicago_dia.png)
