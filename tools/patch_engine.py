@@ -120,8 +120,8 @@ P('Game/C/mission.c',
   "\tLoadfileSeg(filename, (char *)MissionLoadAddress, offset, sizeof(MS_MISSION));\n\n\tMissionHeader = MissionLoadAddress;",
   "\tLoadfileSeg(filename, (char *)MissionLoadAddress, offset, sizeof(MS_MISSION));\n\td2_swap_mission_header(MissionLoadAddress);\n\n\tMissionHeader = MissionLoadAddress;")
 P('Game/C/mission.c',
-  "\tmissionSize = LoadfileSeg(filename, (char *)MissionLoadAddress, offset, loadsize);\n",
-  "\tmissionSize = LoadfileSeg(filename, (char *)MissionLoadAddress, offset, loadsize);\n\td2_swap_mission_header(MissionLoadAddress);\n\td2_swap_mission_body(MissionLoadAddress);\n")
+  "\tmissionSize = LoadfileSeg(filename, (char *)MissionLoadAddress, offset, loadsize);\n\n",
+  "\tmissionSize = LoadfileSeg(filename, (char *)MissionLoadAddress, offset, loadsize);\n\td2_swap_mission_header(MissionLoadAddress);\n\td2_swap_mission_body(MissionLoadAddress);\n\n")
 P('Game/C/mission.c',
   "\t\t\trinfo = (ROUTE_INFO *)(MissionStrings + MissionHeader->route);\n",
   "\t\t\trinfo = (ROUTE_INFO *)(MissionStrings + MissionHeader->route);\n\t\t\trinfo->nJunctions = d2_bs32(rinfo->nJunctions);\n\t\t\td2_swap32_array(&rinfo->parameters, sizeof(LEAD_PARAMETERS) / 4);\n")

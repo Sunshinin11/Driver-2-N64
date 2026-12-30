@@ -353,62 +353,87 @@ void d2_read_buttons(uint16_t buttons[2])
 }
 
 
-// ---- Saves (configuracao e progresso): SRAM do cartucho (256 kbit). Duas fichas de 8 KB: 0 = config, 1 = progresso. ----
-// Cada ficha: { magic, tamanho, soma } + dados. A leitura confere magic e soma; ficha invalida = "sem dados salvos".
-#define D2_SRAM_BASE   0x08000000u
+// ---- Saves (configuracao e progresso): Controller Pak, o memory card do N64. Duas notas: "DRIVER 2 CONFIG" e "DRIVER 2 GAME". Nada fica no cartucho. ----
+// Cada nota: { magic, tamanho, soma } + dados. A leitura confere magic e soma; nota invalida = "sem dados salvos".
+// Vale o primeiro Controller Pak encontrado, em qualquer das quatro portas.
+#include <cpak.h>
+#include <cpakfs.h>
+#include <errno.h>
 #define D2_SAVE_SLOT   8192
 #define D2_SAVE_MAGIC  0x44325356u   /* 'D2SV' */
+#define D2_PAK         "cpak1:/"
 typedef struct { uint32_t magic, size, sum, pad; } d2_save_hdr_t;
 static uint8_t d2_save_buf[D2_SAVE_SLOT] __attribute__((aligned(64)));
-static int d2_save_slot_of(const char *name) { return name[0] == 'c' ? 0 : 1; }
+static const char *d2_save_note(const char *name) { return name[0] == 'c' ? D2_PAK "ND2E.01-DRIVER 2 CONFIG" : D2_PAK "ND2E.01-DRIVER 2 GAME"; }
 static uint32_t d2_save_sum(const uint8_t *p, uint32_t n) { uint32_t a = 0x811c9dc5u; while (n--) { a ^= *p++; a *= 16777619u; } return a; }
-static void d2_sram_setup(void)
+/* cartao virgem: memoria toda com o mesmo valor. So ele e formatado; cartao com qualquer dado nunca e apagado */
+static bool d2_pak_blank(int port)
 {
-    static int done;
-    if (done) return;
-    done = 1;
-    *(volatile uint32_t *)0xA4600024 = 0x05;   /* PI_BSD_DOM2_LAT */
-    *(volatile uint32_t *)0xA4600028 = 0x0C;   /* PWD */
-    *(volatile uint32_t *)0xA460002C = 0x0D;   /* PGS */
-    *(volatile uint32_t *)0xA4600030 = 0x02;   /* RLS */
+    uint8_t b[256]; int v = -1;
+    for (int a = 0; a < 0x500; a += 256)
+    {
+        if (cpak_read(port, 0, a, b, 256) != 256) return false;
+        for (int i = 0; i < 256; i++) { if (v < 0) v = b[i]; if (b[i] != v) return false; }
+    }
+    return v == 0 || v == 0xFF;
 }
-static void d2_sram_read(uint32_t off, void *dst, uint32_t n)
+static int d2_pak_find(void)
 {
-    d2_sram_setup();
-    data_cache_hit_writeback_invalidate(dst, n);
-    dma_read_raw_async(dst, D2_SRAM_BASE + off, n);
-    dma_wait();
-    data_cache_hit_invalidate(dst, n);
+    for (int i = 0; i < 4; i++) if (joypad_get_accessory_type((joypad_port_t)i) == JOYPAD_ACCESSORY_TYPE_CONTROLLER_PAK) return i;
+    return -1;
 }
-static void d2_sram_write(uint32_t off, const void *src, uint32_t n)
+/* monta o cartao: porta (>= 0) ou -1 */
+static int d2_pak_mount(void)
 {
-    d2_sram_setup();
-    data_cache_hit_writeback((void *)src, n);
-    dma_write_raw_async(src, D2_SRAM_BASE + off, n);
-    dma_wait();
+    static bool ja; int port = d2_pak_find();
+    if (port < 0 && !ja) for (uint32_t t = get_ticks_ms(); port < 0 && get_ticks_ms() - t < 500; ) port = d2_pak_find();   /* logo ao ligar, o acessorio leva alguns quadros para ser reconhecido */
+    ja = true;
+    if (port < 0) return -1;
+    errno = 0;
+    if (cpakfs_mount((joypad_port_t)port, D2_PAK) >= 0) return port;
+    if (errno == ENODEV && d2_pak_blank(port) && cpakfs_format((joypad_port_t)port, false) >= 0 && cpakfs_mount((joypad_port_t)port, D2_PAK) >= 0) return port;
+    return -1;
 }
-/* devolve o tamanho lido (>0) ou 0 se nao ha dados validos */
+static int d2_pak_get(const char *note, void *dst, int n)
+{
+    FILE *f = fopen(note, "rb"); int r = 0;
+    if (f) { setvbuf(f, NULL, _IONBF, 0); r = (int)fread(dst, 1, n, f); if (ferror(f)) r = 0; fclose(f); }
+    return r;
+}
+/* devolve o tamanho lido (>0) ou 0 se nao ha cartao ou dados validos */
 int d2_save_read(const char *name, char *dst, int max)
 {
-    const uint32_t off = (uint32_t)d2_save_slot_of(name) * D2_SAVE_SLOT;
-    d2_sram_read(off, d2_save_buf, D2_SAVE_SLOT);
+    const int port = d2_pak_mount();
+    if (port < 0) return 0;
+    const int n = d2_pak_get(d2_save_note(name), d2_save_buf, D2_SAVE_SLOT);
+    cpakfs_unmount((joypad_port_t)port);
     const d2_save_hdr_t *h = (const d2_save_hdr_t *)d2_save_buf;
-    if (h->magic != D2_SAVE_MAGIC || h->size == 0 || h->size > D2_SAVE_SLOT - sizeof(*h) || (int)h->size > max) return 0;
+    if (n < (int)sizeof(*h) || h->magic != D2_SAVE_MAGIC || h->size == 0 || h->size > n - sizeof(*h) || (int)h->size > max) return 0;
     if (d2_save_sum(d2_save_buf + sizeof(*h), h->size) != h->sum) return 0;
     memcpy(dst, d2_save_buf + sizeof(*h), h->size);
     return (int)h->size;
 }
-/* 1 = gravou */
+/* 1 = gravou; 0 = sem cartao, cartao cheio ou com defeito */
 int d2_save_write(const char *name, const char *src, int size)
 {
     if (size <= 0 || size > (int)(D2_SAVE_SLOT - sizeof(d2_save_hdr_t))) return 0;
+    const int port = d2_pak_mount();
+    if (port < 0) return 0;
     d2_save_hdr_t *h = (d2_save_hdr_t *)d2_save_buf;
-    memset(d2_save_buf, 0, D2_SAVE_SLOT);
+    const int total = size + (int)sizeof(*h); const char *note = d2_save_note(name); int ok = 0;
+    memset(h, 0, sizeof(*h));
     memcpy(d2_save_buf + sizeof(*h), src, (size_t)size);
     h->magic = D2_SAVE_MAGIC; h->size = (uint32_t)size; h->sum = d2_save_sum(d2_save_buf + sizeof(*h), (uint32_t)size);
-    d2_sram_write((uint32_t)d2_save_slot_of(name) * D2_SAVE_SLOT, d2_save_buf, D2_SAVE_SLOT);
-    d2_sram_read((uint32_t)d2_save_slot_of(name) * D2_SAVE_SLOT, d2_save_buf, sizeof(*h));   /* confere que gravou */
-    return h->magic == D2_SAVE_MAGIC;
+    FILE *f = fopen(note, "wb");
+    if (f)
+    {
+        setvbuf(f, NULL, _IONBF, 0);
+        ok = (int)fwrite(d2_save_buf, 1, total, f) == total;
+        if (fclose(f)) ok = 0;
+        if (!ok) remove(note);
+    }
+    if (cpakfs_unmount((joypad_port_t)port) < 0) ok = 0;
+    return ok;
 }
 
 // ---- Arquivos do jogo: o jogo faz fopen("DRIVER2\\DATA\\...") como no PC; aqui viram "rom:/DRIVER2/DATA/..." (DragonFS no cartucho). ----

@@ -136,7 +136,7 @@ DEFINE_RSP_UCODE(rsp_d2gpu);
 DEFINE_RSP_UCODE(rsp_d2gpu_z);
 static uint32_t s_ovlPs1, s_ovlN64;
 #ifndef D2_ZMODE_INIT
-#define D2_ZMODE_INIT 1        // o jogo liga no modo N64; PS1 e opcao no menu
+#define D2_ZMODE_INIT 0        // o jogo liga no modo PS1; N64 e opcao no menu
 #endif
 extern "C" { int d2_zmode = D2_ZMODE_INIT; }            // modo grafico escolhido no menu: 0 = PS1, 1 = N64 (perspectiva e z-buffer)
 static int s_zmodeCur;
@@ -419,6 +419,7 @@ static inline size_t d2_perf_upload_sub(rdpq_tile_t tile, const surface_t *surf,
 
 // o RDP le a metade direita da VRAM (paginas de textura) por DMA: antes de reescreve-la, espera ele terminar
 extern "C" void d2_vram_r_barrier(void) { if (s_shLastUse > s_doneCounter) rdp_wait_idle_s(1); }
+extern "C" void d2_gpu_wait(void) { rdp_wait_idle_s(1); }   // mapa em tela cheia: troca os pedacos da textura no meio do quadro
 
 // decodifica a regiao (u0,v0,w,h com passo step) da pagina (px,py) para o slot; retorna false se nao couber
 static TexSlot *get_region(int px, int py, int fmt, int u0, int v0, int w, int h, int step, int *outW, int *outH, int *outWpad, int clut, int rgba_mode)

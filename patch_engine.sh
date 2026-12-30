@@ -28,3 +28,6 @@ python3 tools/patch_lang.py
 
 # vibracao pelo Rumble Pak
 python3 tools/patch_rumble.py
+
+# mapa em tela cheia
+python3 tools/patch_map.py

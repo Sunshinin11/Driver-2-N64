@@ -2,7 +2,7 @@
 # E1: o jogo (Game/**/*.c, compilado como C++ - igual ao premake do projeto original) + camada N64 (port/n64).
 BUILD_DIR = build_d2
 OBJ_DIR   = $(BUILD_DIR)/o
-N64_ROM_SAVETYPE = sram256k
+N64_ROM_CONTROLLER1 = n64,pak=controller
 LIBDRAGON_PREVIEW = 2
 N64_INST ?= /opt/libdragon
 include $(N64_INST)/include/n64.mk
