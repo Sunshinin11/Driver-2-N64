@@ -1,6 +1,6 @@
 # Driver 2 para Nintendo 64
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-1.1.0-c8102e) ![Plataforma](https://img.shields.io/badge/plataforma-Nintendo%2064-2b2b2b) ![SDK](https://img.shields.io/badge/SDK-libdragon-e03c31)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-1.1.1-c8102e) ![Plataforma](https://img.shields.io/badge/plataforma-Nintendo%2064-2b2b2b) ![SDK](https://img.shields.io/badge/SDK-libdragon-e03c31)
 
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/4549-driver-2-back-on-the-streets/)
 
@@ -13,6 +13,9 @@
 Port de **Driver 2** (PlayStation, 2000) para o Nintendo 64, feito a partir da descompilação [REDRIVER2](https://github.com/OpenDriver2/REDRIVER2) com a [libdragon](https://github.com/DragonMinded/libdragon).
 
 > Este repositório não contém a ROM nem os arquivos do jogo. Para compilar, você precisa dos seus próprios discos de Driver 2 (PlayStation). Só com o disco 1, a ROM sai com 19 dos 33 vídeos.
+
+### Novidades da versão 1.1.1
+- **Gerador de ROM para Windows**, com um clique e sem instalar nada. O jogo é o mesmo da 1.1.0.
 
 ### Novidades da versão 1.1.0
 - O jogo começa no **modo PS1**. O modo N64 continua em Opções > Jogabilidade > Gráficos.
@@ -75,6 +78,16 @@ Tempo médio por quadro no ares64, em milissegundos. 33,3 ms equivalem a 30 quad
 
 No mapa (Start > Mostrar mapa): direcional move, C baixo gira e A fecha.
 
+### Gerar a ROM no Windows, com um clique
+
+1. Baixe `Driver-2-64-ROM-Builder-Windows.zip` na [página de releases](https://github.com/Sunshinin11/driver-2-n64/releases) e extraia tudo em uma pasta.
+2. Coloque nela os arquivos `.bin` e `.cue` dos seus discos americanos (`SLUS-01161` e `SLUS-01318`). Só com o disco 1, a ROM sai com 19 dos 33 vídeos.
+3. Clique em **BUILD ROM.bat**. Em alguns minutos aparece `Driver 2 64.z64` na mesma pasta.
+
+Windows 10 ou 11 de 64 bits. Não precisa instalar nada. O pacote não contém a ROM nem arquivos do jogo.
+
+O gerador fica em `tools/windows`. Ele precisa de 2 GB livres.
+
 ### Para compilar
 Linux ou Windows com WSL2, com a libdragon (branch `preview`) em `/opt/libdragon`, `python3`, `ffmpeg`, `git` e `make`.
 
@@ -101,6 +114,9 @@ O registro técnico completo está em [docs/HISTORICO.md](docs/HISTORICO.md).
 Port of **Driver 2** (PlayStation, 2000) to the Nintendo 64, built on the [REDRIVER2](https://github.com/OpenDriver2/REDRIVER2) decompilation with [libdragon](https://github.com/DragonMinded/libdragon).
 
 > This repository does not contain the ROM or any game files. To build it you need your own Driver 2 discs (PlayStation). With disc 1 only, the ROM has 19 of the 33 videos.
+
+### What is new in version 1.1.1
+- **ROM builder for Windows**, one click and nothing to install. The game is the same as in 1.1.0.
 
 ### What is new in version 1.1.0
 - The game starts in **PS1 mode**. N64 mode is still under Options > Gameplay > Graphics.
@@ -145,6 +161,16 @@ Average frame time in ares64, in milliseconds. 33.3 ms equals 30 frames per seco
 | Start | Pause |
 
 On the map (Start > Show map): D-pad scrolls, C down rotates and A closes.
+
+### Build the ROM on Windows with one click
+
+1. Download `Driver-2-64-ROM-Builder-Windows.zip` from the [releases page](https://github.com/Sunshinin11/driver-2-n64/releases) and extract everything to a folder.
+2. Put the `.bin` and `.cue` files of your own American discs in it (`SLUS-01161` and `SLUS-01318`). With disc 1 only, the ROM has 19 of the 33 videos.
+3. Run **BUILD ROM.bat**. In a few minutes `Driver 2 64.z64` shows up in the same folder.
+
+64-bit Windows 10 or 11. Nothing to install. The package contains neither the ROM nor any game files.
+
+The builder lives in `tools/windows`. It needs 2 GB of free space.
 
 ### Building
 Linux or Windows with WSL2, with libdragon (`preview` branch) in `/opt/libdragon`, `python3`, `ffmpeg`, `git` and `make`.

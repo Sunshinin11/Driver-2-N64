@@ -71,9 +71,10 @@ def convert_fmv(disc, sector_size, files, output, selection):
             # Formato original: 320x176 em tela larga, 30 quadros/s (o ffmpeg le o STR na metade da velocidade: PTS/2), sem reducao.
             # Qualidade constante (CRF) para todos os videos, em vez de taxa fixa: as cenas dificeis recebem mais bits. Limites do
             # decodificador da libdragon: baseline, sem CABAC, sem quadros B e sem filtro de blocos.
+            # A faixa de cores vai explicita: o ffmpeg 7 em diante nao converte sozinho, e o video saia maior.
             fps = os.environ.get("D2_FMV_FPS", "30")
             subprocess.run(ffmpeg + [
-                "-map", "0:v:0", "-vf", f"setpts=PTS/2,setsar=1,fps={fps}",
+                "-map", "0:v:0", "-vf", f"setpts=PTS/2,scale=in_range=pc:out_range=tv,setsar=1,fps={fps}",
                 "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-preset", "veryslow", "-tune", "film",
                 "-crf", os.environ.get("D2_FMV_CRF", "26"),
                 "-x264-params", "no-deblock=1:cabac=0:bframes=0:ref=1:weightp=0:keyint=300:vbv-maxrate=450:vbv-bufsize=900",
