@@ -10,6 +10,8 @@
 
 ## Português
 
+> 🚧 **WIP (Work in Progress):** projeto em desenvolvimento.
+
 Port de **Driver 2** (PlayStation, 2000) para o Nintendo 64, feito a partir da descompilação [REDRIVER2](https://github.com/OpenDriver2/REDRIVER2) com a [libdragon](https://github.com/DragonMinded/libdragon).
 
 > Este repositório não contém a ROM nem os arquivos do jogo. Para compilar, você precisa dos seus próprios discos de Driver 2 (PlayStation). Só com o disco 1, a ROM sai com 19 dos 33 vídeos.
@@ -110,6 +112,8 @@ O registro técnico completo está em [docs/HISTORICO.md](docs/HISTORICO.md).
 ---
 
 ## English
+
+> 🚧 **WIP (Work in Progress):** this project is still in development.
 
 Port of **Driver 2** (PlayStation, 2000) to the Nintendo 64, built on the [REDRIVER2](https://github.com/OpenDriver2/REDRIVER2) decompilation with [libdragon](https://github.com/DragonMinded/libdragon).
 
